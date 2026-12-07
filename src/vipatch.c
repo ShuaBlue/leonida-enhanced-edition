@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5"
+#define VERSION   "1.9.5-ours1"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
