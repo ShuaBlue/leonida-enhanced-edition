@@ -172,7 +172,8 @@ static void load_config(int n) {
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
-                       "# the network error, and the Store dot is hidden.\n\n");
+                       "# the network error, and the Store dot is hidden.\n"
+                       "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }

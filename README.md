@@ -73,6 +73,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 - **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
 
 - **Offline Store notice** (payload): selecting **Store** in the pause menu shows a short notice in the game's own box with a **Back** button, instead of the empty Store page and the "No Network Connection" error. The text comes from `/data/vi-patch/store.txt` (made on first use; one line per line, read again when you change it). Also hides the yellow dot on Store, which never clears offline (the XML has that part as **No Store dot**).
+- **Allow recording everywhere**: the game never pauses the PS5's gameplay recording or blocks screenshots and broadcasting, so "Gameplay recording paused because you entered a blocked scene" no longer comes (the Store page in the pause menu, for one).
 
 - **No Vignette**: no dark corners when you drive fast or aim.
 
@@ -147,6 +148,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > No criminal profile=0
 > Explosion dismemberment=0
 > Offline Store notice=0
+> Allow recording everywhere=0
 > Freecam=0
 > Gyro aim=0
 > Custom radio=0
