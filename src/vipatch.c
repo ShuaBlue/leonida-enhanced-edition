@@ -2692,10 +2692,16 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
 static void ri_keep_playable(void) {
     static const float one = 1.0f;
     static int64_t logged;
-    float v = 1.0f;
-    if (!g_ri_st || rc_rd(g_ri_st + ST_PLAYABLE, &v, 4) || v == one) return;
+    static uint32_t repairs;
+    float v = 1.0f; uint64_t as = 0; uint32_t h = 0;
+    if (!g_ri_st || rc_rd(g_ri_st + ST_PLAYABLE, &v, 4) || v > 0.0f) return;   /* the car leaves a station only at 0.0 */
+    if (rc_rd(g_ri_st + 0x368, &as, 8) || !as || rc_rd(as + 8, &h, 4) || h != RI_HASH) return;   /* still Custom's station */
     int r = rc_wr(g_ri_st + ST_PLAYABLE, &one, 4);
-    if (now_ms() - logged > 60000) { logged = now_ms(); lg("Radio inject: Custom station +0x64C was %.3f (game's station controller): set to 1.0 rc %d", (double)v, r); }
+    repairs++;
+    if (now_ms() - logged > 60000) {
+        logged = now_ms();
+        lg("Radio inject: Custom station +0x64C was %.3f (game's station controller): set to 1.0 rc %d, %u repairs so far", (double)v, r, repairs);
+    }
 }
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
