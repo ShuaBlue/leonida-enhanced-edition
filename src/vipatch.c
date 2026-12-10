@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-ours3"
+#define VERSION   "1.9.5-ours4"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2680,6 +2680,23 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
            c[0], c[1], c[3], c[2], (unsigned long long)last, rc);
     }
 }
+/* Station +0x64C is a per-station float, 1.0 on every station. The car radio's station check (emitter vt[0x20],
+   0x1715B40) treats a station whose +0x64C is 0.0 as one to leave: while playing it, the radio picks the next station
+   in the list (E422C0 near 0xE4416B), so Custom (the last wheel entry) falls back to the first one a moment after
+   every pick. The game writes +0x64C only from an audio controller tied to one named station (start 0x3BB4FA0 writes
+   its value, stop 0x3BB4F50 writes 0.0, both through 0x3BB4EB0); the hidden station Custom reuses has one, and after
+   it stops the station stays at 0.0 for the rest of the game (console 2026-12-10, after rest cycles: Custom 0.0, the
+   other 140 stations 1.0; the wheel pick flipped back to station 13 in under a second, Custom stayed off air and the
+   player's live broadcast skipped through the songs). Custom is our station: keep it playable. */
+#define ST_PLAYABLE 0x64Cu
+static void ri_keep_playable(void) {
+    static const float one = 1.0f;
+    static int64_t logged;
+    float v = 1.0f;
+    if (!g_ri_st || rc_rd(g_ri_st + ST_PLAYABLE, &v, 4) || v == one) return;
+    int r = rc_wr(g_ri_st + ST_PLAYABLE, &one, 4);
+    if (now_ms() - logged > 60000) { logged = now_ms(); lg("Radio inject: Custom station +0x64C was %.3f (game's station controller): set to 1.0 rc %d", (double)v, r); }
+}
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
     if (!g_ri) ri_install();
@@ -2695,6 +2712,7 @@ static int ri_tick(void) {
         g_ri_target = id; phys_rw(g_base + RI_ST + 0x18, &g_ri_target, 4, 1);
         lg("Radio inject: target = Custom (station %llx) sound id %u", (unsigned long long)g_ri_st, id);
     }
+    ri_keep_playable();
     {   static int64_t next;
         if (now_ms() >= next) {
             next = now_ms() + 60000;
