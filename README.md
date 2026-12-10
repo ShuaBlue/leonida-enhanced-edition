@@ -106,7 +106,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 Most patches work with **both**. A few don't:
 
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch
+- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch · Rain fix
 - 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
