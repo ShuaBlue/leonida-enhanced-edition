@@ -2889,30 +2889,38 @@ static void cf_tick(void) {
    The loader 0x3C686C0 builds the table again at a session start (mode 8), so it is checked every 5 s. */
 #define RF_RECS   0xD796A18u          /* ptr to the cloud records, stride 0x170; count u32 at W_ + 4 */
 #define RF_REMAP  0xD796A54u          /* u32 count, ptr at +4: {u32 base name, u32 type name} */
-#define RF_MODS   0xD797188u          /* timecycle modifiers {u32 hash, u32, u64 modifier}, sorted; u16 count at +8 */
 #define RF_MAXT   512
-static const uint32_t RF_DRY[] = { 0xA2DB479Fu, 0x6C98F28Eu, 0x40EF5BD1u, 0x591DC3DAu };   /* records without clouds */
+#define RF_TRIES  24                  /* plans per table (2 min) before giving up until the table changes */
+/* Cloud records without cloud cover (record +0 = name), measured live on records 17-24, the ones the rain types use:
+   a2db479f (17: SUNNY 21, spring 76), 6c98f28e (18: CLOUDS 27, SHOWER 37, spring 75), 40ef5bd1 (19: spring 72, 79),
+   591dc3da (22: 39, spring 73, 74, 77). */
+static const uint32_t RF_DRY[] = { 0xA2DB479Fu, 0x6C98F28Eu, 0x40EF5BD1u, 0x591DC3DAu };
 static uint64_t g_rf_key[4], g_rf_from[RF_MAXT], g_rf_to[RF_MAXT];
+static uint32_t g_rf_name[RF_MAXT];
 static uint16_t g_rf_type[RF_MAXT];
-static int g_rf_n = -1, g_rf_logged, g_rf_total;
+static int g_rf_n = -1, g_rf_tries, g_rf_logged, g_rf_total, g_rf_nokey, g_rf_badwr;
 static int64_t g_rf_at;
-static void rf_reset(void) { memset(g_rf_key, 0, sizeof g_rf_key); g_rf_n = -1; g_rf_logged = g_rf_total = 0; g_rf_at = 0; }
-static float rf_rain(uint32_t h) {        /* var 0x1F4 of timecycle modifier h; 0 without the modifier or the var */
+static const char *g_rf_why = "";
+static void rf_reset(void) {
+    memset(g_rf_key, 0, sizeof g_rf_key);
+    g_rf_n = -1; g_rf_tries = g_rf_logged = g_rf_total = g_rf_nokey = g_rf_badwr = 0; g_rf_at = 0;
+}
+/* rain level (var 0x1F4) of timecycle modifier h: 0 = no rain (no modifier name, or the modifier has no such var),
+   -1 = not readable or not in the dictionary (yet). The game's reader 0x7C46960 first maps h through {from, to} pairs
+   at 0xD797148 (count 0xD797168); that list is empty on 01.002.001, so it is not followed here. */
+static float rf_rain(uint32_t h) {
     static uint8_t l[256 * 12];
-    uint64_t d = 0, m = 0; uint16_t n = 0; uint32_t k = 0, lo = 0, hi;
+    struct cf_mem m = { cf_prd, cf_pwr, NULL, g_base };
     struct { uint32_t a, n; uint64_t l; } hd;
-    if (phys_rw(g_base + RF_MODS, &d, 8, 0) || phys_rw(g_base + RF_MODS + 8, &n, 2, 0) || !d) return 0;
-    for (hi = n; lo < hi;) {
-        uint32_t mid = (lo + hi) / 2;
-        if (phys_rw(d + mid * 16ull, &k, 4, 0)) return 0;
-        if (k < h) lo = mid + 1; else hi = mid;
-    }
-    if (lo >= n || phys_rw(d + lo * 16ull, &k, 4, 0) || k != h || phys_rw(d + lo * 16ull + 8, &m, 8, 0) || !m) return 0;
-    if (phys_rw(m, &hd, sizeof hd, 0) || !hd.l || !hd.n || hd.n > 256 || phys_rw(hd.l, l, hd.n * 12, 0)) return 0;
+    uint64_t mod = 0;
+    if (!h) return 0;
+    if (cf_mod_ptr(&m, h, &mod) || phys_rw(mod, &hd, sizeof hd, 0)) return -1;
+    if (!hd.n) return 0;
+    if (!hd.l || hd.n > 256 || phys_rw(hd.l, l, hd.n * 12, 0)) return -1;
     for (uint32_t i = 0; i < hd.n; i++) {
         uint32_t v; float f;
         memcpy(&v, l + i * 12, 4); memcpy(&f, l + i * 12 + 4, 4);
-        if (v == 0x1F4) return f;
+        if (v == 0x1F4) return f > 0 ? f : 0;
     }
     return 0;
 }
@@ -2920,21 +2928,33 @@ static int rf_rec(uint64_t p, uint64_t rp, uint32_t nr) {   /* record index of p
     uint64_t o = p - rp;
     return p >= rp && o < nr * 0x170ull && !(o % 0x170) ? (int)(o / 0x170) : -1;
 }
-/* which types to move, from the table as it is now; -1 = not readable (try again) */
+/* {types, type count, records, record count}; -1 when not there (not loaded yet, or being built) */
+static int rf_key(uint64_t k[4]) {
+    uint32_t nt = 0, nr = 0; uint64_t tp = 0, rp = 0;
+    if (phys_rw(g_base + W_, &nt, 4, 0) || phys_rw(g_base + W_ + 4, &nr, 4, 0) ||
+        phys_rw(g_base + W_ + 0x38, &tp, 8, 0) || phys_rw(g_base + RF_RECS, &rp, 8, 0)) return -1;
+    if (!tp || !rp || !nt || nt > RF_MAXT || !nr || nr > 64) return -1;
+    k[0] = tp; k[1] = nt; k[2] = rp; k[3] = nr;
+    return 0;
+}
+/* which types to move, from the table as it is now: count, or -1 (reason in g_rf_why) to try again */
 static int rf_plan(uint64_t tp, uint32_t nt, uint64_t rp, uint32_t nr) {
     static uint8_t t[RF_MAXT * 0x38];
+    static float lvl[RF_MAXT];
     uint8_t dry[64] = {0};
     uint32_t rn = 0, to_rain = 0, to_ovc = 0, pr[2], nm, h;
     uint64_t rt = 0, p;
     int rr = -1, ro = -1, n = 0;
-    if (phys_rw(tp, t, nt * 0x38, 0)) return -1;
+    if (phys_rw(tp, t, nt * 0x38, 0)) { g_rf_why = "weather types not readable"; return -1; }
     for (uint32_t r = 0; r < nr; r++) {
-        if (phys_rw(rp + r * 0x170ull, &h, 4, 0)) return -1;
+        if (phys_rw(rp + r * 0x170ull, &h, 4, 0)) { g_rf_why = "cloud records not readable"; return -1; }
         for (int k = 0; k < (int)(sizeof RF_DRY / sizeof RF_DRY[0]); k++) if (h == RF_DRY[k]) dry[r] = 1;
     }
-    if (phys_rw(g_base + RF_REMAP, &rn, 4, 0) || phys_rw(g_base + RF_REMAP + 4, &rt, 8, 0) || !rt || rn > 64) return -1;
+    if (phys_rw(g_base + RF_REMAP, &rn, 4, 0) || phys_rw(g_base + RF_REMAP + 4, &rt, 8, 0) || !rt || rn > 64) {
+        g_rf_why = "weather name table not readable"; return -1;
+    }
     for (uint32_t i = 0; i < rn; i++) {
-        if (phys_rw(rt + i * 8ull, pr, 8, 0)) return -1;
+        if (phys_rw(rt + i * 8ull, pr, 8, 0)) { g_rf_why = "weather name table not readable"; return -1; }
         if (pr[0] == joaat_l("rain")) to_rain = pr[1];
         if (pr[0] == joaat_l("overcast")) to_ovc = pr[1];
     }
@@ -2943,45 +2963,68 @@ static int rf_plan(uint64_t tp, uint32_t nt, uint64_t rp, uint32_t nr) {
         if (to_rain && nm == to_rain) rr = rf_rec(p, rp, nr);
         if (to_ovc && nm == to_ovc) ro = rf_rec(p, rp, nr);
     }
-    if (rr < 0 || ro < 0 || dry[rr] || dry[ro]) {
-        if (!g_rf_logged) lg("Rain fix: RAIN / OVERCAST cloud record not found (%d / %d), nothing changed", rr, ro);
-        g_rf_logged = 1;
-        return 0;
-    }
+    if (rr < 0 || ro < 0 || dry[rr] || dry[ro]) { g_rf_why = "RAIN / OVERCAST cloud record not found"; return -1; }
     for (uint32_t i = 0; i < nt; i++) {
         memcpy(&nm, t + i * 0x38, 4); memcpy(&h, t + i * 0x38 + 0xC, 4); memcpy(&p, t + i * 0x38 + 0x28, 8);
         int r = rf_rec(p, rp, nr);
         if (r < 0 || !dry[r]) continue;
         float lv = rf_rain(h);
-        if (!(lv > 0)) continue;                 /* no rain level: sunny, clouds, fog stay as they are */
-        int to = lv >= 0.8f ? rr : ro;
-        g_rf_type[n] = (uint16_t)i; g_rf_from[n] = p; g_rf_to[n] = rp + (uint64_t)to * 0x170;
-        if (!g_rf_logged) lg("Rain fix: type %u (%08x) rain %.2f: cloud record %d -> %d", i, nm, (double)lv, r, to);
+        if (lv < 0) { g_rf_why = "a rain modifier is not readable yet"; return -1; }
+        if (lv == 0) continue;                   /* no rain level: sunny, clouds, fog stay as they are */
+        g_rf_type[n] = (uint16_t)i; g_rf_name[n] = nm; g_rf_from[n] = p; lvl[n] = lv;
+        g_rf_to[n] = rp + (uint64_t)(lv >= 0.8f ? rr : ro) * 0x170;
         n++;
     }
-    if (!g_rf_logged) lg("Rain fix: %d weather types to change (RAIN record %d, OVERCAST record %d)", n, rr, ro);
-    g_rf_logged = 1;
+    if (!g_rf_logged) {                          /* the first plan of this game launch, in full */
+        for (int i = 0; i < n; i++)
+            lg("Rain fix: type %u (%08x) rain %.2f: cloud record %d -> %d", g_rf_type[i], g_rf_name[i], (double)lvl[i],
+               rf_rec(g_rf_from[i], rp, nr), rf_rec(g_rf_to[i], rp, nr));
+        lg("Rain fix: %d weather types to change (RAIN record %d, OVERCAST record %d)", n, rr, ro);
+        g_rf_logged = 1;
+    }
     return n;
 }
 static void rain_tick(void) {
     int gi = cfg_index("Rain fix");
-    if (gi < 0 || !g_on[gi] || !g_base || now_ms() < g_rf_at) return;
+    /* g_own_pending: the game has not finished starting yet (own_tick waits for the modifier table to settle) */
+    if (gi < 0 || !g_on[gi] || !g_base || g_own_pending || now_ms() < g_rf_at) return;
     g_rf_at = now_ms() + 5000;
-    uint32_t nt = 0, nr = 0; uint64_t tp = 0, rp = 0;
-    if (phys_rw(g_base + W_, &nt, 4, 0) || phys_rw(g_base + W_ + 4, &nr, 4, 0) ||
-        phys_rw(g_base + W_ + 0x38, &tp, 8, 0) || phys_rw(g_base + RF_RECS, &rp, 8, 0)) return;
-    uint64_t key[4] = { tp, nt, rp, nr };
-    if (!tp || !rp || !nt || nt > RF_MAXT || !nr || nr > 64) { memset(g_rf_key, 0, sizeof g_rf_key); g_rf_n = -1; return; }
-    if (memcmp(key, g_rf_key, sizeof key)) { memcpy(g_rf_key, key, sizeof key); g_rf_n = -1; return; }   /* new table: settled for 5 s first */
-    if (g_rf_n < 0 && (g_rf_n = rf_plan(tp, nt, rp, nr)) < 0) return;
+    uint64_t key[4], now[4];
+    if (rf_key(key)) {
+        if (!g_rf_nokey) lg("Rain fix: no weather table (not loaded yet, or being built): waiting");
+        g_rf_nokey = 1; memset(g_rf_key, 0, sizeof g_rf_key); g_rf_n = -1;
+        return;
+    }
+    g_rf_nokey = 0;
+    if (memcmp(key, g_rf_key, sizeof key)) {     /* new table: the same on the next check before anything is done */
+        memcpy(g_rf_key, key, sizeof key); g_rf_n = -1; g_rf_tries = 0; g_rf_badwr = 0;
+        return;
+    }
+    if (g_rf_n < 0) {
+        if (g_rf_tries >= RF_TRIES) return;
+        if ((g_rf_n = rf_plan(key[0], (uint32_t)key[1], key[2], (uint32_t)key[3])) < 0) {
+            if (++g_rf_tries == 1) lg("Rain fix: not ready (%s), trying again", g_rf_why);
+            if (g_rf_tries == RF_TRIES) lg("Rain fix: gave up (%s); again when the weather table changes", g_rf_why);
+            return;
+        }
+    }
+    if (rf_key(now) || memcmp(now, key, sizeof now)) { memset(g_rf_key, 0, sizeof g_rf_key); g_rf_n = -1; return; }
     int w = 0, bad = 0;
     for (int i = 0; i < g_rf_n; i++) {
-        uint64_t a = tp + g_rf_type[i] * 0x38ull + 0x28, cur = 0, chk = 0;
-        if (phys_rw(a, &cur, 8, 0) || cur != g_rf_from[i]) continue;   /* already cloudy (written before, or by the game) */
-        if (phys_rw(a, &g_rf_to[i], 8, 1) || phys_rw(a, &chk, 8, 0) || chk != g_rf_to[i]) { bad++; continue; }
+        uint8_t e[0x30]; uint32_t nm; uint64_t cur, chk = 0, a = key[0] + g_rf_type[i] * 0x38ull;
+        if (phys_rw(a, e, sizeof e, 0)) { bad++; continue; }
+        memcpy(&nm, e, 4); memcpy(&cur, e + 0x28, 8);
+        if (nm != g_rf_name[i]) {                /* the types moved under the plan: plan again on the next check */
+            lg("Rain fix: type %d is no longer %08x, planning again", g_rf_type[i], g_rf_name[i]);
+            g_rf_n = -1;
+            break;
+        }
+        if (cur != g_rf_from[i]) continue;       /* already cloudy (written before, or by the game) */
+        if (phys_rw(a + 0x28, &g_rf_to[i], 8, 1) || phys_rw(a + 0x28, &chk, 8, 0) || chk != g_rf_to[i]) { bad++; continue; }
         w++;
     }
-    if (bad) lg("Rain fix: %d writes FAILED", bad);
+    if (bad && !g_rf_badwr) lg("Rain fix: %d type reads / writes FAILED", bad);
+    if (bad) g_rf_badwr = 1;
     if (!w) return;
     if (g_rf_total) lg("Rain fix: weather types loaded again, %d written again", w);
     else lg("Rain fix: %d weather types now rain (cloud record changed)", w);
@@ -3125,7 +3168,7 @@ static uint64_t patch_game(pid_t pid, int n) {
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
             if (uw) { lg("%s: off (an Ultrawide patch is on; they can't be used together)", g->name); continue; }
         }
-        if (!g->n) { lg("%s: later, once the weather types are loaded (data, no code)", g->name); later++; continue; }
+        if (!g->n) { lg("%s: later, done by the payload once the game has started (data, no code bytes)", g->name); later++; continue; }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
         if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
         if (st[i] == S_ORIG) st[i] = group_state(base, g);   /* re-check: an earlier patch may share these bytes */
