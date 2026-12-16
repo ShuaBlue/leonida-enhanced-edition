@@ -93,7 +93,7 @@ FOV=1
 | 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | pending |
 | PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | pending (needs a PS5 Pro) |
 | PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | pending (needs a PS5 Pro) |
-| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. | pending |
+| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | pending |
 | Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | pending |
 | Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | pending |
 | Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | pending |
@@ -122,6 +122,8 @@ the XML or the payload, not both.
   (#223), the radio starting with music only in playlist folders (#228), the Remote Play vibration fix (#239), gyro
   aim only while aiming (#202), PSSR auto exposure (#275), and cave map rows for gta6-blinker (#244) and
   gta6-carnames (#249).
+- Weather fix: the payload clears expired weather holds and releases weather pins that scripts leave behind (from
+  our gta6weather payload).
 - Close game fix is on by default.
 - The log keeps the previous session and has a time on every line.
 - Left out: Mandy / Vicky replaces Lucia, No clothing, Uncensored, Gore dead bodies, Dismemberment, Explosion
