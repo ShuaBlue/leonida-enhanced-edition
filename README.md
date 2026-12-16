@@ -134,7 +134,8 @@ the XML or the payload, not both.
   map rows for gta6-blinker (#244) and gta6-carnames (#249).
 - Remote Play vibration fix: also patches the second place the game computes the vibration flag (0x8386047).
 - No criminal profile: VI-Patch's line that forced the tier function to Professional is gone (that function also
-  answers 25 other callers); the score clamp alone keeps the player at Professional.
+  answers 25 other callers). Instead every store of the profile score is clamped at 0 (crimes, a script setting the
+  score, a save being loaded), so an old save with a lower profile is Professional as soon as it loads.
 - The LEONIDA tab writes its tables only into empty memory or its own, never over another mod's data.
 - Weather fix: the payload clears expired weather holds and releases weather pins that scripts leave behind (from
   our gta6weather payload).

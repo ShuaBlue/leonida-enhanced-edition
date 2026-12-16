@@ -38,14 +38,22 @@ static const struct pline gCS[] = {   /* No Camera Shake (CAMSHAKE.md, console-t
   {0x467bfa1, 6, "c4c172594e30", "e9f105000090"},
   {0x467c614, 5, "c5fa594730", "e90f060000"},
 };
-/* No criminal profile (PROFILE.md, console-tested 2026-12-06 as XML): crime score write 0x5E29B10 -> cave 0x8F6ABA0
-   (asm/profile_lock.asm: score = max(score, 0), zero on the stack: text is execute-only). A score of 0 or more is
-   Professional. VI-Patch also forced the score->tier function 0x1642630 to Professional (0x1642672 jbe -> jmp); that
-   function has 25 callers (crime updater, script natives), so the line changed the tier for every negative score, not
-   only the player's. Dropped in Leonida Enhanced: the clamp alone keeps the player's score at 0 or more. */
+/* No criminal profile (PROFILE.md, console-tested 2026-12-06 as XML): every store of the profile score [entry+0x144]
+   goes through score = max(score, 0) (zero on the stack: text is execute-only). A score of 0 or more is Professional.
+   The three stores: the crime updater 0x5E29B10 -> cave 0x8F6ABA0 (asm/profile_lock.asm), the script SET native
+   0x6CADD50 at 0x6CADD7A -> cave 0x8F6AB60 (asm/profile_clamp_set.asm), the save restore 0x65B56D0 at 0x65B5823 ->
+   cave 0x8F6AB80 (asm/profile_clamp_load.asm). Like the updater, they apply to whichever profile entry is written.
+   VI-Patch instead forced the score->tier function 0x1642630 to Professional (0x1642672 jbe -> jmp); that function
+   has 25 callers (crime updater, script natives that answer for any profile handle), so its answer changed for every
+   negative score, whatever the score. Dropped in Leonida Enhanced: with every store clamped no score below 0 is left
+   to read. */
 static const struct pline gNCP[] = {
+  {0x8f6ab60, 30, "000000000000000000000000000000000000000000000000000000000000", "c5fa1043086a00c5fa5f0424488d642408c5fa118044010000e90932d4fd"},   /* cave: SET native clamp */
+  {0x8f6ab80, 25, "00000000000000000000000000000000000000000000000000", "6a00c5fa5f0424488d642408c5fa118044010000e992ac64fd"},   /* cave: save restore clamp */
   {0x8f6aba0, 26, "0000000000000000000000000000000000000000000000000000", "6a00c5f25f0c24488d642408c4c17a118e44010000e95fefebfc"},
   {0x5e29b10, 9, "c4c17a118e44010000", "e98b10140390909090"},
+  {0x6cadd7a, 13, "c5fa104308c5fa118044010000", "e9e1cd2b029090909090909090"},   /* SET score native 0x6CADD50 -> cave 0x8F6AB60 */
+  {0x65b5823, 8, "c5fa118044010000", "e958539b02909090"},   /* save restore 0x65B56D0 -> cave 0x8F6AB80 */
   {0x6cb1aba, 7, "48638048010000", "31c00f1f440000"},   /* GET level native: level (Psychopathic stage 1-3, shown instead of the score tier) reads 0 */
 };
 /* Allow recording everywhere: the game never stops PS5 video recording, screenshots, broadcasting or screen sharing, so
