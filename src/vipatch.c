@@ -3647,7 +3647,8 @@ static void migrate_from_vipatch(void) {
         snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", name);
         if (stat(from, &st)) continue;
         if (!stat(to, &st) && !in_list(retry, FILES[i])) {
-            lg("  %s: kept, %s is already there", FILES[i], to); list_add(kept, sizeof kept, name); continue;
+            lg("  %s: kept, %s is already there", FILES[i], to);
+            list_add(kept, sizeof kept, i ? FILES[i] : "vipatch.txt (as settings.txt)"); continue;
         }
         if (i ? copy_file(from, to) : copy_settings(from, to, dropped, sizeof dropped)) {
             lg("  %s: copy FAILED (tried again at the next start)", FILES[i]); fail++;
@@ -3689,7 +3690,12 @@ static void migrate_from_vipatch(void) {
     /* the note in the old folder says what happened; it only says the folder can go when nothing is left only there */
     if ((f = fopen(OLD_DIR "/MOVED-TO-LEONIDA-EE.txt", "w"))) {
         fprintf(f, "Leonida Enhanced Edition %s took over the settings in this folder into %s.\n", VERSION, DIR_);
-        if (!fail && radio != RADIO_LEFT) {
+        if (!fail && radio != RADIO_LEFT && kept[0]) {
+            fprintf(f, "%s"
+                       "These files were not copied because Leonida Enhanced already had its own: %s. Their VI-Patch versions "
+                       "are only here and are no longer read. Delete this folder once you do not need them.\n",
+                    radio == RADIO_MOVED ? "The radio folder (your music) was moved there.\n" : "", kept);
+        } else if (!fail && radio != RADIO_LEFT) {
             fprintf(f, "%s"
                        "The files here are no longer read and nothing here is needed any more: you can delete this folder.\n",
                     radio == RADIO_MOVED ? "The radio folder (your music) was moved there.\n" : "");

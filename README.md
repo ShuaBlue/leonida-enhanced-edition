@@ -43,15 +43,17 @@ The payload keeps its files in `/data/leonida-ee/`:
 
 **Coming from VI-Patch:** when `/data/vi-patch/vipatch.txt` exists and `/data/leonida-ee/migrated.txt` does not, the
 payload copies VI-Patch's settings files over (`vipatch.txt` becomes `settings.txt`) and moves its `radio/` folder
-(one rename, nothing is copied twice). A file that already exists in `/data/leonida-ee/` is never overwritten. In the
-copied `settings.txt`, `Close game fix` is turned on (VI-Patch wrote it as off by default); features Leonida Enhanced
-does not have are listed in a notification if they were on. The log lists each step and a notification says it
+(one rename, nothing is copied twice). A file that already exists in `/data/leonida-ee/` is never overwritten, except a
+file whose copy failed, which is replaced when the copy is tried again. In the copied `settings.txt`, `Close game fix`
+is turned on (VI-Patch wrote it as off by default); features Leonida Enhanced does not have are listed in a
+notification if they were on. The log lists each step and a notification says it
 happened. If a step fails, it is tried again at the next start; `migrated.txt` is written only once everything went
 over, and stops the takeover from running again.
 
 `/data/vi-patch/` is never deleted. It gets a `MOVED-TO-LEONIDA-EE.txt` note that says what happened. Delete the old
 folder only when that note says you can: if anything is still only there (your music, when `/data/leonida-ee/radio`
-already had files, or a file that could not be copied), the note lists it.
+already had files, a file that could not be copied, or a VI-Patch file not copied because Leonida Enhanced already
+had its own), the note lists it.
 
 Most options can also be changed in the game: **Settings > LEONIDA** (needs "Unlock hidden settings", on by default).
 
