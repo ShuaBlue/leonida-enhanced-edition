@@ -1,2 +1,13 @@
-# shell scripts run inside the Linux build container
-*.sh text eol=lf
+# Every text file is stored and checked out with LF: the build reads Makefiles, linker scripts, asm, Python and shell
+# scripts inside a Linux container, and a CRLF checkout (Git for Windows' core.autocrlf=true) breaks make and bash.
+* text=auto eol=lf
+# binary files the build or the release uses
+*.elf binary
+*.so binary
+*.a binary
+*.o binary
+*.png binary
+*.jpg binary
+*.rgba binary
+*.bin binary
+*.zip binary
