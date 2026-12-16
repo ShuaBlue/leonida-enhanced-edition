@@ -174,7 +174,8 @@ static void load_config(int n) {
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
                        "# the network error, and the Store dot is hidden. For offline play only.\n"
                        "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
-                       "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n\n");
+                       "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n"
+                       "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }

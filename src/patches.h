@@ -235,6 +235,10 @@ static const struct pline gPS[] = {
   {0x851ca7b, 4, "d0abbc05", "58a17701"},
   {0x8b6eab8, 4, "948b5705", "1c811201"},
 };
+static const struct pline gPAE[] = {   /* PSSR auto exposure: PSSR::Execute passes option flags 1 and the game's own exposure texture;
+                                         flag 2 (kAutoExposure) makes libScePsml measure exposure itself and ignore that texture */
+  {0x62e6fc0, 7, "c745b801000000", "c745b803000000"},
+};
 static const struct pline gPT[] = {
   {0xf3447, 4, "0442ff0d", "8c37ba09"},
   {0xf348a, 4, "c141ff0d", "4937ba09"},
@@ -455,6 +459,7 @@ static const struct pgroup GROUPS[] = {
   {"Remote Play vibration fix", 0, 1, gRPV},
   {"PS5 preset on PS5 Pro with PSSR", 0, 22, gPS},
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},
+  {"PSSR auto exposure", 0, 1, gPAE},
   {"No Dark Edges", 0, 5, gD},
   {"No criminal profile", 0, 4, gNCP},
   {"Offline Store notice", 0, sizeof gSN / sizeof gSN[0], gSN},
