@@ -36,7 +36,8 @@ The payload keeps its files in `/data/leonida-ee/`:
   explained in their own comment lines.
 - `radio/`: music for the Custom station (MP3, FLAC, OGG, WAV). One folder level of playlists, each with an optional
   `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive works too.
-- `payload.log`: this session's log, every line with the console time. `payload.log.1` is the session before.
+- `payload.log`: this session's log, every line with the time in the time zone named in its first line (the payload
+  may only see UTC). `payload.log.1` is the session before.
 
 **Coming from VI-Patch:** when `/data/vi-patch/vipatch.txt` exists and `/data/leonida-ee/migrated.txt` does not, the
 payload copies VI-Patch's settings files over (`vipatch.txt` becomes `settings.txt`) and moves its `radio/` folder

@@ -57,15 +57,24 @@ int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
 int sceKernelGetAppInfo(pid_t pid, void *info);
 
 static FILE *g_log;
+/* Broken-down local time from the libc's localtime_r (Sony's localtime_s underneath). The struct is zeroed first and
+   only trusted when the day got filled in, so it does not matter whether the call returns the pointer or 0, or leaves
+   tm_gmtoff / tm_zone unset. Returns 0 when nothing came back. */
+static int local_tm(time_t t, struct tm *tm) {
+    memset(tm, 0, sizeof *tm);
+    (void)localtime_r(&t, tm);
+    return tm->tm_mday >= 1 && tm->tm_mday <= 31 && tm->tm_mon >= 0 && tm->tm_mon <= 11;
+}
 /* payload.log: one session per file, the previous one kept as payload.log.1 (main). Each line starts with the
-   console's local wall-clock time, to the millisecond, so crashes and notes can be lined up with other logs. */
+   time from local_tm, to the millisecond, in the time zone named in the first line (the payload may only see UTC),
+   so crashes and notes can be lined up with other logs. */
 static void lg(const char *fmt, ...) {
     char b[1024]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     if (g_log) {
         struct timeval tv; struct tm tm; char ts[32] = "";
         gettimeofday(&tv, NULL);
         time_t t = tv.tv_sec;
-        if (localtime_r(&t, &tm)) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
+        if (local_tm(t, &tm)) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
         fprintf(g_log, "%s.%03d %s\n", ts, (int)(tv.tv_usec / 1000), b); fflush(g_log);
     }
     klog_printf("[leonida-ee] %s\n", b);
@@ -3610,9 +3619,19 @@ int main(void) {
     rename(DIR_ "/payload.log", DIR_ "/payload.log.1");   /* keep the previous session (one generation) */
     g_log = fopen(DIR_ "/payload.log", "w");
     {
-        time_t t = time(NULL); struct tm tm; char z[48] = "unknown";   /* the zone localtime_r resolved, as lg() uses it */
-        if (localtime_r(&t, &tm)) strftime(z, sizeof z, "%Z, UTC%z", &tm);
-        lg("Leonida Enhanced Edition v%s fw %08x, log times in time zone %s", VERSION, kernel_get_fw_version(), z);
+        /* the offset of the times lg() writes, worked out by hand from local_tm (no %Z / %z: the libc may not fill
+           tm_zone or tm_gmtoff) */
+        time_t t = time(NULL); struct tm tm; char z[48] = "unknown (no local time)";
+        if (local_tm(t, &tm)) {
+            int y = tm.tm_year + 1900 - (tm.tm_mon < 2); unsigned m = (unsigned)tm.tm_mon + 1;
+            long long era = (y >= 0 ? y : y - 399) / 400; unsigned yoe = (unsigned)(y - era * 400);
+            unsigned doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + (unsigned)tm.tm_mday - 1;
+            long long days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;   /* days since 1970 */
+            long long off = days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec - (long long)t;
+            long long am = (off < 0 ? -off : off) + 30;
+            snprintf(z, sizeof z, "UTC%c%02lld:%02lld", off < 0 ? '-' : '+', am / 3600, am / 60 % 60);
+        }
+        lg("Leonida Enhanced Edition v%s fw %08x, log times are %s", VERSION, kernel_get_fw_version(), z);
     }
     migrate_from_vipatch();                  /* first start after VI-Patch: its settings and music come along */
 
