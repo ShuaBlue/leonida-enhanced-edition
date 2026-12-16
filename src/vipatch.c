@@ -1416,7 +1416,7 @@ static void rc_after_add(const char *part) {
     if (obj && tpl_hash) { rc_ui_entry(obj, tpl_hash); rc_cap_install(); }
     else lg("Radio: no radio object / template hash in custom.log: name entry skipped");
 }
-static int ri_wanted(void); static void ri_unlock(uint64_t obj);
+static int ri_wanted(void); static void ri_unlock(uint64_t obj); static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel);
 static void rc_tick(void) {
     if (!radio_wanted()) return;
     {   /* every 30 s: the Custom radio guards (D4 random pick 0xE7C6F3C, next-skip 0xE7C6F50) */
@@ -1435,6 +1435,7 @@ static void rc_tick(void) {
     rc_rd(g_base + 0xDCEC6C0u, &obj, 8);
     if (obj) { rc_rd(obj + 0x840, &count, 4); rc_rd(obj + 0x964, &wheel, 4); }
     if (g_rc_state == 2) {                   /* re-run when the radio list was rebuilt without Custom */
+        if (ri_wanted()) { ri_keep_listed(obj, count, wheel); return; }
         static uint64_t list[256]; int found = 0;
         if (obj && count >= 1 && count <= 255 && !rc_rd(obj + 0x40, list, 8ull * count))
             for (uint32_t i = 0; i < count; i++) if (list[i] == g_base + RC_CLONE) { found = 1; break; }
@@ -1619,11 +1620,13 @@ static void rc_pad(void) {
 #define RI_GENF  0x6049F0u
 #define RI_MAGIC 0x44415249u
 static int g_ri;                              /* 0 not yet, 1 installed, -1 off / failed (this game) */
+static int g_ri_stay;                         /* stay cave (ri_stay): 0 not yet, 1 in, -1 off (this game) */
 static uint64_t g_ri_malloc;
 static uint32_t g_ri_target = 0xFFFF;
 static uint64_t g_ri_st;                      /* the unlocked hidden station (T2) */
 static uint64_t g_ri_iconkey;                 /* Custom's wheel icon key (the donor's), 0 = none */
 #define RI_HASH 0xFD094486u
+#define RI_HIDDEN_LOCKED 0x3Cu                    /* station asset flags: field 2 hidden (0x30), field 1 locked (0x0C) */
 #define RI_ICON_DONOR 0x914C61B6u                 /* hidden station whose wheel icon Custom borrows (lowbit's choice) */
 #define RI_FX_REF 0x0020283Cu                     /* the hidden station's effect reference (asset +0x2C), 01.002.001 */
 static int ri_wanted(void) { return access(RADIO_DIR "/tv.txt", F_OK) != 0; }   /* default; tv.txt = old ShellUI TV path */
@@ -1642,7 +1645,7 @@ static void ri_unlock(uint64_t obj) {
     }
     if (!st) { lg("Radio inject: station %08x not in the list", RI_HASH); return; }
     uint32_t fl = 0, ord = 0; rc_rd(as + 1, &fl, 4); rc_rd(as + 0xC, &ord, 4);
-    uint32_t nfl = fl & ~0x30u, nord = maxo + 1000; uint8_t one = 1;
+    uint32_t nfl = fl & ~RI_HIDDEN_LOCKED, nord = maxo + 1000; uint8_t one = 1;
     int r = 0;
     if (nfl != fl) r |= rc_wr(as + 1, &nfl, 4);
     if (ord <= maxo) r |= rc_wr(as + 0xC, &nord, 4); else nord = ord;
@@ -1678,6 +1681,44 @@ static void ri_unlock(uint64_t obj) {
            RI_ICON_DONOR, ik != dk ? rc_wr(tab + (uint64_t)ci * 0x18 + 8, &dk, 8) : 0);
     }
     rc_cap_install();                                         /* name text of 0xFD094486 -> "Custom" when the wheel asks */
+}
+/* Inject mode, once a second (rc_tick, state 2): keep Custom on the wheel. The game recounts the wheel every frame
+   (0x669F280: stations neither locked, flags & 0xC == 4, nor hidden, flags & 0x30 == 0x10). Its lock native 0x6ACCA10
+   with the "random station" hash 0xEBE23568 picks rng % wheel count and can lock Custom, and a locked or hidden Custom
+   leaves the wheel. The old check (state 2 below) looked for the clone, never there in inject mode, so it fired on any
+   wheel of 22 (also when another station was locked: noise), never undid a lock on Custom (ri_unlock cleared only the
+   hidden field), and missed a real rebuild of the station objects (0x44D0EF0 frees them; the wheel stays 23 since the
+   asset keeps our flags) while g_ri_st pointed at freed memory. Now: Custom's station gone from the list or no longer
+   Custom's = set it up again (state 0, the 10 s wait for a stable list); hidden or locked = flags cleared at once. */
+static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
+    static uint64_t list[256];
+    static int64_t logged; static uint32_t fixes, other_wheel;
+    if (!g_ri_st || !obj || !count || count > 256 || rc_rd(obj + 0x40, list, 8ull * count)) return;
+    int found = 0;
+    for (uint32_t i = 0; i < count && !found; i++) found = list[i] == g_ri_st;
+    uint64_t as = 0; uint32_t h = 0, fl = 0;
+    if (!found || rc_rd(g_ri_st + 0x368, &as, 8) || !as || rc_rd(as + 8, &h, 4) || h != RI_HASH) {
+        lg("Radio inject: Custom's station %llx is gone from the station list (count %u, wheel %u): setting it up again",
+           (unsigned long long)g_ri_st, count, wheel);
+        g_rc_state = 0; g_rc_stable = 0; g_ri_st = 0; g_ri_stay = 0;
+        return;
+    }
+    if (rc_rd(as + 1, &fl, 4)) return;
+    if ((fl & 0x30) == 0x10 || (fl & 0xC) == 4) {
+        uint32_t nfl = fl & ~RI_HIDDEN_LOCKED; uint8_t one = 1;
+        int r = rc_wr(as + 1, &nfl, 4) | rc_wr(obj + 0x978, &one, 1);
+        fixes++;
+        if (now_ms() - logged > 60000) {
+            logged = now_ms();
+            lg("Radio inject: the game %s Custom (flags %08x -> %08x, wheel %u): back on the wheel rc %d, %u times so far",
+               (fl & 0xC) == 4 ? "locked" : "hid", fl, nfl, wheel, r, fixes);
+        }
+        return;
+    }
+    if (wheel != other_wheel) {               /* another station locked or hidden by the game: Custom is fine */
+        if (other_wheel) lg("Radio inject: the wheel has %u stations now (was %u), Custom is on it", wheel, other_wheel);
+        other_wheel = wheel;
+    }
 }
 static int ri_state_write(void) {             /* fields the payload owns; ring / positions stay */
     uint32_t ver = 0; phys_rw(g_base + RI_ST + 0x2C, &ver, 4, 0);
@@ -1768,7 +1809,6 @@ static const uint8_t RI_STAY_CODE[50] = { 0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x
                                           0xc0, 0x74, 0x19, 0x48, 0x8b, 0x0d, 0xdf, 0x49, 0xfc, 0xff, 0x48, 0x85, 0xc9, 0x74, 0x0d,
                                           0x48, 0x39, 0xcb, 0x75, 0x08, 0xff, 0x05, 0x0f, 0x00, 0x00, 0x00, 0x31, 0xc0, 0x48, 0x83,
                                           0xc4, 0x08, 0x5b, 0x5d, 0xc3 };
-static int g_ri_stay;                         /* 0 not yet, 1 in, -1 off (this game) */
 static void ri_stay(void) {
     if (g_ri_stay || !g_ri_st) return;
     g_ri_stay = -1;
