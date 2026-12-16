@@ -3144,7 +3144,11 @@ static void rain_tick(void) {
      not count.
    Never while a transition runs (0xD796D30 >= 0) or a timed hold is on, and never while the LEONIDA tab's Weather row
    is set: that pin is the player's choice (wx_tick asks for it again every 2 s). A clock jump (save load, time skip,
-   the Time row) restarts the count. Polled every 3 s, only while the Weather fix cave is in place. */
+   the Time row) restarts the count. Polled every 3 s, only while the Weather fix cave is in place.
+   Scripts win: when a script pins the type we released again within an in-game day, that pin is the script's intent,
+   not a leftover, so it is left alone until it goes away or changes (logged once, no notification).
+   Known limit: a mission that pins the same type as a leftover pin with no transition between them cannot be told
+   apart from the leftover, so it can be released WF_SAVE_GRACE game minutes after the save that came before it. */
 #define WF_CLOCK     0xDCEC6D0u      /* {weekday, day, month 0-11, year, hour, minute, second, ms} i32 */
 #define WF_DAYOFS    0xD796CC0u      /* i32 day offset (+ float) */
 #define WF_TARGET    0xD796D30u      /* weather type a scripted transition heads for, -1 none */
@@ -3155,12 +3159,20 @@ static void rain_tick(void) {
 #define WF_SAVE_GRACE 10             /* game minutes after a save, for mission clean-up to finish */
 struct wf_clock { int32_t weekday, day, month, year, hour, minute, second, ms; };
 static int g_wf_have; static int64_t g_wf_at, g_wf_last_min, g_wf_pin_since, g_wf_saved_at, g_wf_last_save; static int32_t g_wf_pin;
-static void wf_reset(void) { g_wf_have = 0; g_wf_at = 0; g_wf_pin = -1; g_wf_saved_at = -1; g_wf_last_save = -1; }
+static int32_t g_wf_rel_type, g_wf_keep;   /* type we released last (and when), a re-pin of it we leave alone; -1 none */
+static int64_t g_wf_rel_min;
+static int g_wf_logged;                    /* bit 1: no /user/home, bit 2: hold clear failed (once per game) */
+static void wf_reset(void) {
+    g_wf_have = 0; g_wf_at = 0; g_wf_pin = -1; g_wf_saved_at = -1; g_wf_last_save = -1;
+    g_wf_rel_type = -1; g_wf_keep = -1; g_wf_rel_min = 0; g_wf_logged = 0;
+}
 static int wf_valid(const struct wf_clock *c) {
     return c->month >= 0 && c->month < 12 && c->day >= 1 && c->day <= 31 && c->hour >= 0 && c->hour < 24 &&
            c->minute >= 0 && c->minute < 60 && c->year > 1900 && c->year < 2600;
 }
-static int64_t wf_minutes(const struct wf_clock *c) {   /* monotonic, for comparisons only (31-day months) */
+/* monotonic, for comparisons only. Months count as 31 days, so the end of a shorter month reads as a jump of up to
+   3 days (more than WF_JUMP): it only restarts the pin count, which delays a release. */
+static int64_t wf_minutes(const struct wf_clock *c) {
     return (((int64_t)c->year * 12 + c->month) * 31 + c->day) * 1440 + c->hour * 60 + c->minute;
 }
 static int64_t wf_seconds(const struct wf_clock *c, int32_t day_offset) {   /* game time, seconds since 1970 */
@@ -3172,7 +3184,11 @@ static int64_t wf_seconds(const struct wf_clock *c, int32_t day_offset) {   /* g
 static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime across all users, 0 if none */
     int64_t newest = 0;
     DIR *home = opendir("/user/home");
-    if (!home) return 0;
+    if (!home) {
+        if (!(g_wf_logged & 1)) lg("Weather fix: /user/home cannot be read, so saves are not seen (only the whole-day rule)");
+        g_wf_logged |= 1;
+        return 0;
+    }
     for (struct dirent *u; (u = readdir(home));) {
         char dir[160], path[320];
         if (u->d_name[0] == '.') continue;
@@ -3205,6 +3221,8 @@ static void wf_tick(void) {
         if (!phys_rw(g_base + WF_HOLD, &zero, 4, 1) && !phys_rw(g_base + WF_HOLD, &chk, 4, 0) && !chk) {
             lg("Weather fix: %d-%02d-%02d %02d:%02d: cleared an expired weather hold", c.year, c.month + 1, c.day, c.hour, c.minute);
             hold = 0;
+        } else if (!(g_wf_logged & 2)) {
+            lg("Weather fix: clearing an expired weather hold failed (rc or read-back %d)", chk); g_wf_logged |= 2;
         }
     }
     int64_t min = wf_minutes(&c);
@@ -3213,7 +3231,15 @@ static void wf_tick(void) {
     int64_t save = wf_latest_save();
     int saved = g_wf_last_save >= 0 && save > g_wf_last_save;   /* the first poll only sets the baseline */
     if (save > g_wf_last_save) g_wf_last_save = save;
-    if (pinned < 0 || target >= 0 || hold != 0 || g_wx_last) { g_wf_pin = -1; return; }   /* nothing pinned, held, or our row's pin */
+    if (pinned < 0 || target >= 0 || hold != 0 || g_wx_last) { g_wf_pin = -1; g_wf_keep = -1; return; }   /* nothing pinned, held, or our row's pin */
+    if (pinned == g_wf_keep) return;                         /* a script's re-pin we leave alone */
+    g_wf_keep = -1;
+    if (pinned == g_wf_rel_type && min - g_wf_rel_min < WF_STALE) {   /* pinned again within a day of our release */
+        lg("Weather fix: %d-%02d-%02d %02d:%02d: a script pinned weather type %d again after it was released: kept", c.year,
+           c.month + 1, c.day, c.hour, c.minute, pinned);
+        g_wf_keep = pinned; g_wf_pin = -1;
+        return;
+    }
     if (pinned != g_wf_pin || jumped) {                      /* a new pin (or a load / skip): start counting */
         g_wf_pin = pinned; g_wf_pin_since = min; g_wf_saved_at = saved && !jumped ? min : -1;
         return;
@@ -3229,7 +3255,7 @@ static void wf_tick(void) {
     lg("Weather fix: %d-%02d-%02d %02d:%02d: released weather type %d (%s), pinned for %lld in-game minutes", c.year,
        c.month + 1, c.day, c.hour, c.minute, pinned, why, (long long)(min - g_wf_pin_since));
     notify("Weather fix: released a weather lock a script left behind");
-    g_wf_pin = -1;
+    g_wf_pin = -1; g_wf_rel_type = pinned; g_wf_rel_min = min;
 }
 static void rows_tick(void) {
     vip_rows_tick(code_is(0x151bf25u, "e9d6e4a407cccc"));   /* Weather fix 3.3 site in place */
