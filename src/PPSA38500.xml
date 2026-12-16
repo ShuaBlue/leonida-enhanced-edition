@@ -102,6 +102,7 @@
   <Metadata Title="Grand Theft Auto VI" Name="Remote Play vibration fix" Note="Fixes controller vibration not working over Remote Play. Forces the game's vibration-available flag on instead of reading it from the controller's audio port state. Made by brianbri6 and VibePorter." Author="brianbri6 and VibePorter" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
       <Line Type="bytes" Address="0x048daf4f" Value="b001" />
+      <Line Type="bytes" Address="0x08786047" Value="b001" />
     </PatchList>
   </Metadata>
   <Metadata Title="Grand Theft Auto VI" Name="Weather fix" Note="Fixes the weather getting stuck in winter (a game bug). The season now follows the story chapter, as Rockstar designed it, so rain, storms and fog come back." Author="ZiZc3, TaPiOn-, idarius" PatchVer="3.3" AppVer="01.002.001" AppElf="eboot.bin">

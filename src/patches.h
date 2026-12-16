@@ -301,9 +301,13 @@ static const struct pline gX[] = {
   {0x65743b2, 1, "20", "01"},
 };
 /* Remote Play vibration fix by brianbri6 and VibePorter (issue #18): the vibration-available flag [r14+0x3d125] is forced
-   on instead of being read from the controller's audio port state (and al, cl -> mov al, 1) */
+   on instead of being read from the controller's audio port state (and al, cl -> mov al, 1). The flag is computed in two
+   places with the same bytes: the audio-settings task 0x44DAE50 (port handle [r14+0x3cf30], flag [r14+0x3d125]) and the
+   port-create function 0x8385F60 at audio start and on user change (port handle [rbx+0x118], flag [rbx+0x30d]; rbx =
+   the engine's sub-object at +0x3CE18, so the same flag). PR #239 patched only the first; Leonida patches both. */
 static const struct pline gRPV[] = {
   {0x44daf4f, 2, "20c8", "b001"},
+  {0x8386047, 2, "20c8", "b001"},
 };
 /* No lens flare / No bloom: force the perf-mode timecycle slot (0xa727e9) to apply PhotoMode_LensFlaresMin / PhotoMode_BloomMin (same slot: only one) */
 static const struct pline gL[] = {
@@ -457,7 +461,7 @@ static const struct pgroup GROUPS[] = {
   {"Weather fix", 1, 2, g6},
   {"Rain fix", 1, 0, NULL},   /* payload only: data writes, rain_tick in vipatch.c */
   {"Close game fix", 1, 1, gX},
-  {"Remote Play vibration fix", 0, 1, gRPV},
+  {"Remote Play vibration fix", 0, sizeof gRPV / sizeof gRPV[0], gRPV},
   {"PS5 preset on PS5 Pro with PSSR", 0, 22, gPS},
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},
   {"PSSR auto exposure", 0, 1, gPAE},
