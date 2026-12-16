@@ -1284,7 +1284,8 @@ static void radvol_tick(void) {
     if (v > 10) { v = 10; phys_rw(g_base + OWNTOG_VAL_10, &v, 4, 1); }
     if ((int)v == g_rv_last) return;
     /* guard (user 2026-12-03): a button press moves the row by 1. A jump (e.g. 7 -> 0, the game resetting the row) or 0 is
-       not the player's choice: put the last value back. Lowest real value is 1 (10 %). */
+       not the player's choice: put the last value back. Lowest real value is 1 (10 %). Polled every 50 ms (game loop):
+       polled once a second, quick presses (6 -> 10) looked like a jump and were put back (#278). */
     if (v == 0 || (int)v - g_rv_last > 1 || g_rv_last - (int)v > 1) {
         uint32_t keep = (uint32_t)g_rv_last;
         phys_rw(g_base + OWNTOG_VAL_10, &keep, 4, 1);
@@ -3166,7 +3167,6 @@ static void fov_tick(void) {
     int t, p;
     fpfov_tick();                            /* LEONIDA > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
     store_tick();                            /* Offline Store notice: store.txt edits, log */
-    radvol_tick();                           /* LEONIDA > Experimental > Radio Volume row -> player "vol N" */
     fov_read(&t, &p);
     if (g_game) rows_tick();
     /* third-person FOV menu row removed (user 2026-11-29: value not stable); third person follows fov.txt only */
@@ -3207,6 +3207,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
             usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
+            radvol_tick();   /* LEONIDA > Experimental > Radio Volume row -> player "vol N": every 50 ms, so quick presses come one step at a time (#278) */
             rc_pad();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
