@@ -1688,6 +1688,7 @@ static int g_ri_stay;                         /* stay cave (ri_stay): 0 not yet,
 static uint64_t g_ri_malloc;
 static uint32_t g_ri_target = 0xFFFF;
 static uint64_t g_ri_st;                      /* the unlocked hidden station (T2) */
+static uint32_t g_ri_ord, g_ri_fx;            /* asset +0xC order and +0x2C effect as ri_unlock left them */
 static uint64_t g_ri_iconkey;                 /* Custom's wheel icon key (the donor's), 0 = none */
 #define RI_HASH 0xFD094486u
 #define RI_HIDDEN_LOCKED 0x3Cu                    /* station asset flags: field 2 hidden (0x30), field 1 locked (0x0C) */
@@ -1716,6 +1717,7 @@ static int ri_unlock(uint64_t obj) {
     if (ord <= maxo) r |= rc_wr(as + 0xC, &nord, 4); else nord = ord;
     r |= rc_wr(obj + 0x978, &one, 1);
     lg("Radio inject: unlock flags %08x -> %08x, order %u -> %u (wheel max %u), list changed rc %d", fl, nfl, ord, nord, maxo, r);
+    g_ri_ord = nord;
     /* Stereo (issue #160, by lowbit, PR #172): the station's settings name an effect (asset +0x2C; 139 of the 141 stations
        have none) that the game puts on the station's stereo submix each time the radio starts it, and that effect plays its
        left input on both sides: our right channel was lost after the wave player. No effect = stereo, like any game
@@ -1724,6 +1726,7 @@ static int ri_unlock(uint64_t obj) {
     if (rc_rd(as + 0x2C, &fx, 4)) lg("Radio inject: station effect unreadable: left alone (Custom stays mono)");
     else if (fx == RI_FX_REF) lg("Radio inject: station effect %08x -> none (stereo) rc %d", fx, rc_wr(as + 0x2C, &nofx, 4));
     else if (fx != nofx) lg("Radio inject: station effect %08x is not the known one: left alone", fx);
+    g_ri_fx = fx == RI_FX_REF ? nofx : fx;
     g_ri_st = st;
     /* UI entry of the station ([obj+8], 0x18 B {hash, text key, u64 icon keys, ..}): icon keys +8 = the donor station's
        (RI_ICON_DONOR, a station that is not on the wheel), else 0 = empty box. Idea from lowbit's viradio (PR #122). */
@@ -1784,6 +1787,11 @@ static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
             g_kl_logged = now_ms();
             lg("Radio inject: the game %s Custom (flags %08x -> %08x, wheel %u): back on the wheel rc %d, %u times so far",
                (fl & 0xC) == 4 ? "locked" : "hid", fl, nfl, wheel, r, g_kl_fixes);
+            /* only the flags are put back here; ri_unlock also set the order (last on the wheel) and the effect (stereo):
+               say so if something reloaded those too */
+            uint32_t o = 0, fx = 0;
+            if (!rc_rd(as + 0xC, &o, 4) && !rc_rd(as + 0x2C, &fx, 4) && (o != g_ri_ord || fx != g_ri_fx))
+                lg("Radio inject: Custom's asset also changed: order %u (set %u), effect %08x (set %08x)", o, g_ri_ord, fx, g_ri_fx);
         }
         return;
     }
