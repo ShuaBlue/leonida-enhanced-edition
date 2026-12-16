@@ -44,11 +44,7 @@
 #include <ps5/klog.h>
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
 #include "label_text.h"    /* radio-wheel label match, shared with tests/test_label_text.c */
-#ifdef PRIVATE
-#include "patches_private.h"
-#else
 #include "patches.h"
-#endif
 
 #define VERSION   "1.0.0"
 #define DIR_      "/data/leonida-ee"

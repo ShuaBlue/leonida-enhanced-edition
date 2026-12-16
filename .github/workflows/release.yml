@@ -1,0 +1,45 @@
+# Release build: on a pushed tag (v1.0.0, ...) build leonida-ee.elf from the tagged source in the build container
+# (build/Dockerfile, build/build.sh: the same steps as a local build) and attach it with its SHA-256 to the GitHub
+# release of that tag (created if missing).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build leonida-ee.elf
+        run: bash build/build.sh
+
+      - name: Checksums
+        run: |
+          cd src
+          sha256sum leonida-ee.elf > leonida-ee.elf.sha256
+          python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h > embedded.txt
+          cat leonida-ee.elf.sha256 embedded.txt
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Built by GitHub Actions from ${GITHUB_SHA} with build/build.sh."
+            echo
+            echo '```'
+            cat src/leonida-ee.elf.sha256 src/embedded.txt
+            echo '```'
+          } > notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" src/leonida-ee.elf src/leonida-ee.elf.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" src/leonida-ee.elf src/leonida-ee.elf.sha256 \
+              --title "Leonida Enhanced Edition $GITHUB_REF_NAME" --notes-file notes.md
+          fi
