@@ -1500,12 +1500,18 @@ static void rc_tick(void) {
         if (!music_present()) { lg("Radio: no music, Custom station not added"); g_rc_state = -1; return; }
         if (ri_wanted()) {
             lg("Radio: radio list stable (%u / %u): inject mode, hidden station unlock (no clone)", count, wheel);
-            if (!ri_unlock(obj)) { g_rc_state = 2; g_rc_play = 0; g_ri_fail_count = 0; return; }
-            /* the list held still but Custom's hidden station was not in it (a partial list during a long loading
-               screen, say): wait until the list changes and is stable again, up to RI_TRIES distinct lists per game. The
-               same list is not tried again, so a loading screen of any length uses one try. */
-            g_rc_stable = 0; g_ri_fail_obj = obj; g_ri_fail_count = count; g_ri_fail_wheel = wheel;
-            if (++g_ri_tries < RI_TRIES) lg("Radio inject: setup %d of %d failed (count %u, wheel %u): waiting until the list changes", g_ri_tries, RI_TRIES, count, wheel);
+            int ru = ri_unlock(obj);
+            if (!ru) { g_rc_state = 2; g_rc_play = 0; g_ri_fail_count = 0; return; }
+            /* -1: the whole list was read and Custom's hidden station is not in it (a partial list during a long loading
+               screen, say): wait until the list changes and is stable again. The same list is not tried again, so a
+               loading screen of any length uses one try. -2: the list or one of its entries could not be read (an entry
+               the game has not filled in yet, say): the same list is tried again after another 10 s. Both count
+               against RI_TRIES per game. */
+            g_rc_stable = 0;
+            if (ru == -1) { g_ri_fail_obj = obj; g_ri_fail_count = count; g_ri_fail_wheel = wheel; }
+            if (++g_ri_tries < RI_TRIES) lg(ru == -1 ? "Radio inject: setup %d of %d failed (count %u, wheel %u): Custom not in the list, waiting until the list changes"
+                                                     : "Radio inject: setup %d of %d failed (count %u, wheel %u): list not fully readable, trying again in 10 s",
+                                            g_ri_tries, RI_TRIES, count, wheel);
             else { lg("Radio inject: setup failed %d times (count %u, wheel %u): Custom radio off this game", RI_TRIES, count, wheel); g_rc_state = -1; }
             return;
         }
@@ -1701,19 +1707,21 @@ static uint64_t g_ri_iconkey;                 /* Custom's wheel icon key (the do
 #define RI_FX_REF 0x0020283Cu                     /* the hidden station's effect reference (asset +0x2C), 01.002.001 */
 static int ri_wanted(void) { return access(RADIO_DIR "/tv.txt", F_OK) != 0; }   /* default; tv.txt = old ShellUI TV path */
 /* T2: unlock the hidden station onto the wheel; UI entry icon key cleared (empty box), name via the capture ("Custom").
-   0 = done (g_ri_st set), -1 = list unreadable or the hidden station not in it. */
+   0 = done (g_ri_st set), -1 = the whole list read and the hidden station not in it, -2 = the list or an entry of it
+   unreadable (not found, but it may be the unread entry). */
 static int ri_unlock(uint64_t obj) {
     static uint64_t list[256]; uint32_t count = 0, wheel = 0;
     rc_rd(obj + 0x840, &count, 4); rc_rd(obj + 0x964, &wheel, 4);
-    if (!count || count > 256 || rc_rd(obj + 0x40, list, 8ull * count)) { lg("Radio inject: station list unreadable"); return -1; }
-    uint32_t maxo = 0; uint64_t st = 0, as = 0;
+    if (!count || count > 256 || rc_rd(obj + 0x40, list, 8ull * count)) { lg("Radio inject: station list unreadable"); return -2; }
+    uint32_t maxo = 0, skipped = 0; uint64_t st = 0, as = 0;
     for (uint32_t i = 0; i < count; i++) {
         uint64_t a = 0; uint32_t h = 0, o = 0;
-        if (!list[i] || rc_rd(list[i] + 0x368, &a, 8) || !a || rc_rd(a + 8, &h, 4)) continue;
+        if (!list[i] || rc_rd(list[i] + 0x368, &a, 8) || !a || rc_rd(a + 8, &h, 4)) { skipped++; continue; }
         if (i < wheel && h != RI_HASH && !rc_rd(a + 0xC, &o, 4) && o > maxo && o < 1000000) maxo = o;
         if (h == RI_HASH) { st = list[i]; as = a; lg("Radio inject: hidden station %08x at index %u (%s), station %llx asset %llx", h, i,
                                                      i < wheel ? "on the wheel" : "hidden", (unsigned long long)st, (unsigned long long)as); }
     }
+    if (!st && skipped) { lg("Radio inject: station %08x not found, %u of %u entries unreadable", RI_HASH, skipped, count); return -2; }
     if (!st) { lg("Radio inject: station %08x not in the list", RI_HASH); return -1; }
     uint32_t fl = 0, ord = 0; rc_rd(as + 1, &fl, 4); rc_rd(as + 0xC, &ord, 4);
     uint32_t nfl = fl & ~RI_HIDDEN_LOCKED, nord = maxo + 1000; uint8_t one = 1;
