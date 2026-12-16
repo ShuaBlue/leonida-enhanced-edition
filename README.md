@@ -102,7 +102,7 @@ FOV=1
 | Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | pending |
 | FOV and First Person FOV | `FOV` (on) | Third-person field of view from `fov.txt`, first-person zoom from its tab row; both change live. | pending |
 | Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | pending |
-| Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. | pending |
+| Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. Left out, with a notification, when another mod already uses the memory the tab's tables go into (LPZ-Framegen writes there). | pending |
 | Color filter | tab rows | Eleven color looks, Settings > LEONIDA > Picture ([screenshots](images/color-filter)). | pending |
 | No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | pending |
 | Skip intro logos | (off) | Skips the Rockstar logo movie. | pending |
@@ -120,8 +120,12 @@ the XML or the payload, not both.
 
 - Added from pull requests to VI-Patch: the Custom icon crash fix (#240), Custom's wheel label in non-English games
   (#223), the radio starting with music only in playlist folders (#228), the Remote Play vibration fix (#239), gyro
-  aim only while aiming (#202), PSSR auto exposure (#275), and cave map rows for gta6-blinker (#244) and
-  gta6-carnames (#249).
+  aim only while aiming (#202), PSSR auto exposure (#275), Color filter without flashes in cutscenes (#237), and cave
+  map rows for gta6-blinker (#244) and gta6-carnames (#249).
+- Remote Play vibration fix: also patches the second place the game computes the vibration flag (0x8386047).
+- No criminal profile: VI-Patch's line that forced the tier function to Professional is gone (that function also
+  answers 25 other callers); the score clamp alone keeps the player at Professional.
+- The LEONIDA tab writes its tables only into empty memory or its own, never over another mod's data.
 - Weather fix: the payload clears expired weather holds and releases weather pins that scripts leave behind (from
   our gta6weather payload).
 - Close game fix is on by default.
