@@ -1,0 +1,20 @@
+# Third-party notices
+
+Leonida Enhanced Edition contains, links or follows code and methods from the projects below. Each keeps its own
+licence; the licence texts are in the files or folders named.
+
+| What | Origin | Licence | Where it is used | Licence text |
+|---|---|---|---|---|
+| libonion_proc, libonion_platform, libonion_elfldr, libNineS, i18n catalog, PS5 stubs | [OnionHEN](https://github.com/aydencharles/onionHEN) by aydencharles, commit 570dc82 | GPL-3.0 | Linked into the radio player (`vi-radio.elf`), which the payload embeds | `third_party/onionhen/LICENSE` |
+| cJSON | [cJSON](https://github.com/DaveGamble/cJSON) by Dave Gamble, as shipped in OnionHEN | MIT | Part of libonion_platform | header of `third_party/onionhen/third_party/cjson/cJSON.cpp` |
+| 120 Hz video-out method | [PS Patch System](https://github.com/illusionyy/ps-patch-system) by illusionyy | Apache-2.0 | `src/hz120/hzopen.asm` and the 120 Hz code in `src/vipatch.c` port its method | https://www.apache.org/licenses/LICENSE-2.0 |
+| FOV and Ultrawide projection method | [VIctory-NVIDIA-RT](https://github.com/Kemerd/Broadside-RT) by Kemerd | GPL-3.0 | `src/asm/fov.asm`, `src/asm/uw_fov.asm` and their bytes in `src/patches.h` are derived from it | the GPL-3.0 text in `third_party/onionhen/LICENSE` |
+| Gyro camera method | [Gyro4All](https://github.com/gfgerard/Gyro4All) by gfgerard | MIT | `src/gyro/` follows its method | the Gyro4All repository |
+| dr_flac, dr_mp3, dr_wav | [dr_libs](https://github.com/mackron/dr_libs) by David Reid (mackron) | Public domain or MIT-0 | Radio player decoders, `src/radio/third_party/` | end of each file |
+| stb_vorbis, stb_image | [stb](https://github.com/nothings/stb) by Sean Barrett | Public domain or MIT | Radio player: OGG decoder, cover images, `src/radio/third_party/` | end of each file |
+| PS5 Payload SDK (crt, libc, stubs, headers) | [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk) v0.42 | GPL-3.0 or later; files in `include/freebsd` BSD | Toolchain; its crt and libc objects are linked into every ELF | the SDK repository |
+
+Methods credited without code taken: the 120 Hz timing idea from [Swordpdf/ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg)
+(GPL-3.0); frame-rate and resolution research by [HSgod](https://github.com/HSgod/ps5-fpsunlocker-gta6). The Close
+game fix byte comes from [Eizovoid/gta-vi-ps5-patches](https://github.com/Eizovoid/gta-vi-ps5-patches). Every
+contributor is listed in the README's credits.
