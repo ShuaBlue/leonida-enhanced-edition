@@ -1850,9 +1850,14 @@ static void ri_stay(void) {
    checked (class + the rest of "Thrillbilly Mud Club Radio") and filled into the capture slot, so rc_cap_poll finishes
    before anyone opens the wheel. Not that object: the capture waits for the wheel as before. */
 #define RI_STG     0xE7C6CC0u                    /* song name, written by vi-radio.elf */
-#define RI_LBL_A   0xE7C6D80u
-#define RI_LBL_B   0xE7C6E80u
-#define RI_LBL_N   0x80u
+/* The two label buffers live in the own block since the playlist hint (0x80 bss bytes each left about 50 bytes for the
+   song once the hint had L3 too). The old bss pair still counts as ours when a payload of this version takes over a game
+   an older one set up (its text object keeps pointing there until the next write); it is never written again. */
+#define RI_LBL_A   0xE810000u
+#define RI_LBL_B   0xE810100u
+#define RI_LBL_N   0x100u
+#define RI_LBL_OLD_A 0xE7C6D80u
+#define RI_LBL_OLD_B 0xE7C6E80u
 #define RI_LBL_OBJ 0x80616726D10ull
 static int lv_first_title(void);
 static uint64_t g_lbl_obj, g_lbl_orig; static char g_lbl_last[RI_LBL_N]; static int g_lbl_pre, g_lbl_on;
@@ -1899,7 +1904,7 @@ static void ri_label_fine(uint64_t obj) {     /* the label works with this objec
 static int rc_cap_reuse(void) {
     uint64_t obj = g_lbl_good, vt = 0, str = 0; uint32_t one = 1;
     if (!obj || obj != g_lbl_obj || rc_rd(obj, &vt, 8) || vt != g_base + 0xA7B7D20u - 0x400000u || rc_rd(obj + 8, &str, 8) ||
-        (str != g_base + RI_LBL_A && str != g_base + RI_LBL_B)) return 0;
+        (str != g_base + RI_LBL_A && str != g_base + RI_LBL_B && str != g_base + RI_LBL_OLD_A && str != g_base + RI_LBL_OLD_B)) return 0;
     if (phys_rw(g_base + CAP_RES, &obj, 8, 1) || phys_rw(g_base + CAP_RES + 8, &one, 4, 1)) return 0;
     g_rc_cap = 2;
     lg("Radio: name object %llx still carries our label: kept, no new capture", (unsigned long long)obj);
@@ -1923,9 +1928,9 @@ static void ri_label(void) {
     if (vt != g_base + 0xA7B7D20u - 0x400000u || rc_rd(obj + 8, &str, 8) || !str) {
         ri_label_lost(obj, "is no text object any more: the game rebuilt its text"); return;
     }
-    int mine = str == a || str == b;
+    int mine = str == a || str == b, old = str == g_base + RI_LBL_OLD_A || str == g_base + RI_LBL_OLD_B;
     if (obj != g_lbl_obj) { g_lbl_obj = obj; g_lbl_orig = 0; g_lbl_last[0] = 0; }
-    if (!mine) {   /* take the object only while it still holds the hidden station's own name: if the game reused it for
+    if (!mine && !old) {   /* take the object only while it still holds the hidden station's own name: if the game reused it for
                       another text (mixed wheel names, user 2026-12-03), writing would put "Custom" on that other name */
         static const char want[] = "Thrillbilly Mud Club Radio"; char cur[sizeof want] = {0}; static uint64_t warned;
         int rr = rc_rd(str, cur, sizeof want - 1);   /* its own name, or "Custom" written into it in place (rc_cap_poll) */
@@ -1956,7 +1961,14 @@ static void ri_label(void) {
     for (size_t i = 0; i < m; i++) name[i] = nm[i] == '~' ? '-' : nm[i];
     name[m] = 0;
     if (g_lbl_on && song[0]) {                     /* R2 / L2 hint with the game's own glyphs (lowbit's label) */
-        static const char hint[] = "~n~~n~~INPUT_SCRIPT_LT~ ~INPUT_SCRIPT_RT~ Skip song";   /* empty line: buttons apart from the song */
+        /* With more than one playlist (folders with songs; L3 in the wheel switches, rc_pad) the hint also says so and
+           which one plays: "L3 Playlist 2/4" (INPUT_SCRIPT_LS, the L3 glyph, sits in the game's input name table next
+           to INPUT_SCRIPT_LT / RT). The station line above already names the playlist. One playlist: no L3 hint. */
+        int np = 0, cur = 0;
+        for (int k = 0; k < g_fic_n; k++) if (g_fic_songs[k]) { np++; if (k == g_fold) cur = np; }
+        char hint[96];
+        if (np > 1 && cur) snprintf(hint, sizeof hint, "~n~~n~~INPUT_SCRIPT_LT~ ~INPUT_SCRIPT_RT~ Skip song   ~INPUT_SCRIPT_LS~ Playlist %d/%d", cur, np);
+        else snprintf(hint, sizeof hint, "~n~~n~~INPUT_SCRIPT_LT~ ~INPUT_SCRIPT_RT~ Skip song");   /* empty line: buttons apart from the song */
         /* the player writes the lines itself (<= 80 bytes): station or folder ~n~ title [~n~ artist]. With one folder its
            station line is always "Custom", so ours goes there; with several, the player's line stays (it names the folder
            its song is from while a folder switch is under way). An older player wrote one line "Artist - Title" without
@@ -1964,9 +1976,9 @@ static void ri_label(void) {
         const char *line = strstr(song, "~n~");
         if (!line || g_fic_n == 1) snprintf(t, sizeof t, "%s~n~%s", name, line ? line + 3 : song);
         else snprintf(t, sizeof t, "%s", song);
-        size_t room = RI_LBL_N - 1 - (sizeof hint - 1), n = strlen(t);
+        size_t hl = strlen(hint), room = RI_LBL_N - 1 - hl, n = strlen(t);
         if (n > room) { n = room; while (n && ((unsigned char)t[n] & 0xC0) == 0x80) n--; while (n && t[n - 1] == '~') n--; }
-        memcpy(t + n, hint, sizeof hint);
+        memcpy(t + n, hint, hl + 1);
     } else snprintf(t, sizeof t, "%s", name);
     size_t l = strlen(g_lbl_last) + 1;                 /* the bss clear or the capture cave wrote over our text: again */
     if (mine && g_lbl_last[0] && (rc_rd(str, now, l) || memcmp(now, g_lbl_last, l))) g_lbl_last[0] = 0;

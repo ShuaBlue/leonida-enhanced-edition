@@ -54,7 +54,7 @@ bss    | 0xE7C5518 | 0xE7C5600   | gta6-blinker           | ext      | the whole
 bss    | 0xE7C5600 | 0xE7C56D0   | Unlock hidden settings |          | row blocks 21-22 (former Gore rows, inert since Leonida Enhanced 1.0.0)
 bss    | 0xE7C6000 | 0xE7C6B00   | Custom radio           |          | clone station (0x670) + asset copy (+0x700, up to 0x400)
 bss    | 0xE7C6B00 | 0xE7C6C10   | Gyro aim               |          | XML build state (gyro/xml) (no constants: its link.ld asserts an empty .rodata)
-bss    | 0xE7C6CC0 | 0xE7C6F60   | Custom radio           |          | song text, labels A/B, inject state, icon, counters
+bss    | 0xE7C6CC0 | 0xE7C6F60   | Custom radio           |          | song text, old labels A/B (read only since the own-block labels), inject state, icon, counters
 bss    | 0xE7C7020 | 0xE7C70F0   | Unlock hidden settings |          | row blocks 17-18 (No Camera Shake, Gyro Sensitivity Y)
 bss    | 0xE7C7180 | 0xE7C71C0   | Custom radio           |          | name capture result (ptr, hits, 0x30 copy)
 bss    | 0xE7C7200 | 0xE7C7210   | Unlock hidden settings |          |
@@ -102,3 +102,4 @@ own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick 
 own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | asm/store_notice.asm: sel 57 B, net 76 B at +0x40, state {pend, ms, count} at 0xE8031C0
 own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | Back button row (24 B) + box text 0xE803200..0xE803600 (store_tick, store.txt)
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | asm/store_notice.asm: tun 52 B (Store page wait tunable 0xA30317CF answers 0 after a Store selection)
+own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel label buffers RI_LBL_A / RI_LBL_B, 0x100 each (moved from bss 0xE7C6D80 / 0xE7C6E80 for the playlist hint)
