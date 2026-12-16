@@ -61,9 +61,17 @@ int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
 int sceKernelGetAppInfo(pid_t pid, void *info);
 
 static FILE *g_log;
+/* payload.log: one session per file, the previous one kept as payload.log.1 (main). Each line starts with the
+   console's local wall-clock time, to the millisecond, so crashes and notes can be lined up with other logs. */
 static void lg(const char *fmt, ...) {
     char b[1024]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
-    if (g_log) { fprintf(g_log, "%s\n", b); fflush(g_log); }
+    if (g_log) {
+        struct timeval tv; struct tm tm; char ts[32] = "";
+        gettimeofday(&tv, NULL);
+        time_t t = tv.tv_sec;
+        if (localtime_r(&t, &tm)) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
+        fprintf(g_log, "%s.%03d %s\n", ts, (int)(tv.tv_usec / 1000), b); fflush(g_log);
+    }
     klog_printf("[leonida-ee] %s\n", b);
 }
 static void notify(const char *fmt, ...) {
@@ -3105,7 +3113,6 @@ static void migrate_from_vipatch(void) {
     notify("settings taken over from VI-Patch%s", fail ? " (some failed, see payload.log)" : "");
 }
 
-#include <sys/time.h>
 int main(void) {
     struct sockaddr_in sa; int lock = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&sa, 0, sizeof sa); sa.sin_family = AF_INET; sa.sin_port = htons(LOCK_PORT);
@@ -3113,8 +3120,13 @@ int main(void) {
     if (lock < 0 || bind(lock, (struct sockaddr *)&sa, sizeof sa)) { notify("already running"); return 1; }
     syscall(SYS_thr_set_name, -1, "leonida-ee.elf");
     mkdir(DIR_, 0777);
+    rename(DIR_ "/payload.log", DIR_ "/payload.log.1");   /* keep the previous session (one generation) */
     g_log = fopen(DIR_ "/payload.log", "w");
-    lg("Leonida Enhanced Edition v%s fw %08x", VERSION, kernel_get_fw_version());
+    {
+        time_t t = time(NULL); struct tm tm; char z[8] = "";
+        if (localtime_r(&t, &tm)) strftime(z, sizeof z, "%z", &tm);
+        lg("Leonida Enhanced Edition v%s fw %08x (log times are console local time, UTC%s)", VERSION, kernel_get_fw_version(), z);
+    }
     migrate_from_vipatch();                  /* first start after VI-Patch: its settings and music come along */
 
     int ng = sizeof GROUPS / sizeof GROUPS[0];
