@@ -19,7 +19,9 @@ Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsP
    The release lists its SHA-256.
 2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.
 3. If VI-Patch is in your autoload list, take it out. Only one of the two can run (they use the same lock port and
-   patch the same bytes); the second one to start reports "already running" and exits.
+   patch the same bytes); the second one to start reports that another copy is running and exits. Then reboot (or
+   kill both `vi-patch.elf` and its radio player `vi-radio.elf` in Payload Manager) before the first start of
+   Leonida Enhanced.
 4. Start GTA VI. A notification lists how many patches went in.
 
 Any other ELF loader works too: send `leonida-ee.elf` to it before you start the game. The payload stays running

@@ -6,7 +6,7 @@
  * Send it BEFORE starting the game (needed for Skip intro logos). 1.6 stays running (until rest mode / power off):
  * at every GTA VI launch it reads settings.txt, checks the original 01.002.001 bytes of every line, writes each patch
  * only if all its lines match (cave code first, the jump into it last) and reads it back. A patch already in place is
- * left alone; anything else is skipped and logged. Sending it again only shows "already running".
+ * left alone; anything else is skipped and logged. Sending it again only shows that another copy is running.
  * Log: /data/leonida-ee/payload.log
  *
  * 60 FPS here does not need 120 Hz forced: the game's own frame-rate setters are set to 60 (RVA 0x3f73e51, 0x40d2be1),
@@ -3613,7 +3613,11 @@ int main(void) {
     struct sockaddr_in sa; int lock = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&sa, 0, sizeof sa); sa.sin_family = AF_INET; sa.sin_port = htons(LOCK_PORT);
     sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (lock < 0 || bind(lock, (struct sockaddr *)&sa, sizeof sa)) { notify("already running"); return 1; }
+    if (lock < 0 || bind(lock, (struct sockaddr *)&sa, sizeof sa)) {
+        notify("another copy of Leonida Enhanced or VI-Patch is already running, so this one stops. Take VI-Patch out of the "
+               "autoload list.");
+        return 1;
+    }
     syscall(SYS_thr_set_name, -1, "leonida-ee.elf");
     mkdir(DIR_, 0777);
     rename(DIR_ "/payload.log", DIR_ "/payload.log.1");   /* keep the previous session (one generation) */
