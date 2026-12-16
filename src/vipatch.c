@@ -3017,6 +3017,43 @@ static pid_t wait_game(void) {
     }
 }
 
+/* LEONIDA tab write guard. The tab's tables (row records, string pool, lists: g_names lines between TAB_LO and TAB_HI)
+   live in the zero tail of the read-only segment, 0x9EC8EC0-0x9ECC000. Other mods use that tail too: LPZ-Framegen
+   (v1.3.2+) writes a blob there and checks for zero-or-its-own first. We do the same: every byte from the first to the
+   last tab line (gaps included: a zero there can be a list's end) must be zero or the byte our tables put there.
+   Anything else = another mod came first: the tab (the whole "Unlock hidden settings" group, which cannot run without
+   its tables) is left out, logged with the first foreign byte, and one notification says so.
+   0x9EC9F00-0x9EC9F18 (asm/fov.asm's D: the letterbox factor and the presets an XML "FOV" entry writes) sits in a gap
+   of the tables and is ours whatever it holds.
+   Checked only before writing: tables already fully in place stay "already in place", even if another mod later
+   put data into a zero gap between them.
+   tab_area: 0 = empty or ours, 1 = foreign (first foreign rva and byte in *at, *byte), -1 = not readable (yet). */
+#define TAB_LO 0x9EC8EC0u
+#define TAB_HI 0x9ECC000u
+#define FOV_D_LO 0x9EC9F00u
+#define FOV_D_HI 0x9EC9F18u
+static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
+    static uint8_t want[TAB_HI - TAB_LO], cur[TAB_HI - TAB_LO];
+    uint32_t lo = TAB_HI, hi = TAB_LO;
+    memset(want, 0, sizeof want);
+    for (size_t i = 0; i < sizeof g_names / sizeof g_names[0]; i++) {
+        const struct pline *l = &g_names[i];
+        if (l->rva < TAB_LO || l->rva + l->n > TAB_HI) continue;
+        hexb(l->new_, want + (l->rva - TAB_LO), (int)l->n);
+        if (l->rva < lo) lo = l->rva;
+        if (l->rva + l->n > hi) hi = l->rva + l->n;
+    }
+    if (lo >= hi) return 0;
+    if (phys_rw(base + lo, cur + (lo - TAB_LO), hi - lo, 0)) return -1;
+    for (uint32_t a = lo; a < hi; a++) {
+        uint8_t c = cur[a - TAB_LO];
+        if (a >= FOV_D_LO && a < FOV_D_HI) continue;
+        if (c && c != want[a - TAB_LO]) { *at = a; *byte = c; return 1; }
+    }
+    return 0;
+}
+static int g_tab_noted;   /* the "tab left out" notification: once per payload run */
+
 /* patch the game that just started (or was already running); returns its eboot base, 0 = not reachable */
 static uint64_t patch_game(pid_t pid, int n) {
     uint64_t base = 0;
@@ -3033,7 +3070,12 @@ static uint64_t patch_game(pid_t pid, int n) {
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
         int ready = 1;
-        for (int i = 0; i < n; i++) { if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue; st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0; }
+        for (int i = 0; i < n; i++) {
+            if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
+            st[i] = group_state(base, &GROUPS[i]);
+            if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) == 1) continue;   /* another mod's data: skipped below, no wait */
+            if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
+        }
         if (ready) break;
         usleep(20000);
     }
@@ -3050,6 +3092,18 @@ static uint64_t patch_game(pid_t pid, int n) {
         if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
         if (st[i] == S_ORIG) st[i] = group_state(base, g);   /* re-check: an earlier patch may share these bytes */
         if (st[i] == S_DONE) { lg("%s: already in place", g->name); already++; continue; }
+        if (g->l == g_names) {
+            uint32_t at = 0; uint8_t b = 0;
+            int ta = tab_area(base, &at, &b);
+            if (ta == 1) {
+                lg("%s: SKIPPED: another mod's data is where the LEONIDA tab's tables go (zero tail rva %x-%x, first"
+                   " foreign byte at rva %x: %02x; LPZ-Framegen, for one, writes there). Left as it is: no LEONIDA tab and"
+                   " no hidden settings rows this launch, every other patch works.", g->name, TAB_LO, TAB_HI, at, b);
+                if (!g_tab_noted) { g_tab_noted = 1; notify("LEONIDA tab left out: another mod uses its memory (see payload.log)"); }
+                skipped++; continue;
+            }
+            if (ta < 0) { lg("%s: SKIPPED (the LEONIDA tab's memory is not readable)", g->name); skipped++; continue; }
+        }
         if (st[i] != S_ORIG) { lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]); skipped++; continue; }
         if (apply_group(base, g)) { skipped++; continue; }
         lg("%s: applied", g->name); ok++;
