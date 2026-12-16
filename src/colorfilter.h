@@ -1,4 +1,4 @@
-/* Color filter: a live color look (VI-PATCH rows Color filter / Filter strength), either one of the game's own timecycle
+/* Color filter: a live color look (LEONIDA rows Color filter / Filter strength), either one of the game's own timecycle
  * modifiers (CF_GAME) or our own {var, value} list (CF_VARS) put on an empty game modifier, the host.
  * Pure logic, no PS5 headers: game memory goes through struct cf_mem, so tests/test_colorfilter.c runs it natively.
  * How the game applies a look: see the address comments below. */
@@ -202,7 +202,7 @@ static uint32_t cf_strength(const struct cf_preset *p, int n, uint32_t preset, u
     return row ? (row > 10 ? 10 : row) : p[preset].def_strength;
 }
 
-/* ---- /data/vi-patch/colorfilter.txt: "preset=<n>" and "strength=<0..10>" (spaces around '=' allowed) */
+/* ---- /data/leonida-ee/colorfilter.txt: "preset=<n>" and "strength=<0..10>" (spaces around '=' allowed) */
 static int cf_cfg_key(const char *t, const char *key, uint32_t *v) {
     size_t kl = strlen(key);
     for (const char *l = t; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : NULL) {
@@ -223,7 +223,7 @@ static int cf_cfg_parse(const char *text, uint32_t *preset, uint32_t *strength) 
     return 0;
 }
 static int cf_cfg_format(char *buf, size_t n, uint32_t preset, uint32_t strength) {
-    return snprintf(buf, n, "# VI-Patch Color filter (VI-PATCH tab rows). Kept by the payload: preset 0 = Off,\n"
+    return snprintf(buf, n, "# Leonida Enhanced Color filter (LEONIDA tab rows). Kept by the payload: preset 0 = Off,\n"
                             "# strength 0 = the filter's own, 1..10 = 10..100 %%.\npreset=%u\nstrength=%u\n", preset, strength);
 }
 

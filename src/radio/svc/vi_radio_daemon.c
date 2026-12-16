@@ -1,5 +1,5 @@
 // VI-Patch radio daemon: injects the speaker service into SceShellUI (skips it if one already answers on 9110).
-// Log: /data/vi-patch/radio/daemon.log
+// Log: /data/leonida-ee/radio/daemon.log
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,10 +20,10 @@ static void L(const char *s) {
 }
 
 int main(void) {
-    mkdir("/data/vi-patch", 0777);
-    mkdir("/data/vi-patch/radio", 0777);
-    g_log = open("/data/vi-patch/radio/daemon.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    L("VI-Patch radio daemon v1");
+    mkdir("/data/leonida-ee", 0777);
+    mkdir("/data/leonida-ee/radio", 0777);
+    g_log = open("/data/leonida-ee/radio/daemon.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    L("Leonida Enhanced radio daemon v1");
     int r = vr_inject_service(L);
     char m[48];
     snprintf(m, sizeof m, "result %d", r);

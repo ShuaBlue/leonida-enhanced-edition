@@ -1,4 +1,5 @@
-/* VI-Patch Payload -- applies VI-Patch patches to Grand Theft Auto VI (PPSA38500 v01.002.001) without PS Patch System.
+/* Leonida Enhanced Edition: patches Grand Theft Auto VI (PPSA38500 v01.002.001) in memory, without PS Patch System.
+ * Based on VI-Patch 1.9.5 by ZiZc3 and its contributors (README.md).
  *
  * Patches: 60 FPS, First person (R3 + D-pad Right), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
  *
@@ -6,15 +7,15 @@
  * at every GTA VI launch it reads vipatch.txt, checks the original 01.002.001 bytes of every line, writes each patch
  * only if all its lines match (cave code first, the jump into it last) and reads it back. A patch already in place is
  * left alone; anything else is skipped and logged. Sending it again only shows "already running".
- * Log: /data/vi-patch/payload.log
+ * Log: /data/leonida-ee/payload.log
  *
  * 60 FPS here does not need 120 Hz forced: the game's own frame-rate setters are set to 60 (RVA 0x3f73e51, 0x40d2be1),
  * plus the frame-time floor fix. Research: HSgod's ps5-fpsunlocker-gta6 (offsets and how the cap works).
  * Code writes go through the game's page tables and the kernel direct map (code pages are not writable otherwise).
  *
  * FOV (1.6, group on by default): while the game runs and the FOV view cave is in it (payload group "FOV", or an
- * XML FOV / Ultrawide v0.4 entry) it reads /data/vi-patch/fov.txt once a second: fov=<30..400> (third person,
- * percent of tan(FOV/2)); first person comes from the VI-PATCH > Camera > First Person FOV row (fpfov_tick, 0 = Off =
+ * XML FOV / Ultrawide v0.4 entry) it reads /data/leonida-ee/fov.txt once a second: fov=<30..400> (third person,
+ * percent of tan(FOV/2)); first person comes from the LEONIDA > Camera > First Person FOV row (fpfov_tick, 0 = Off =
  * game setting only; fov_fp in fov.txt is not read any more). A change is written live as two u32 values
  * (RVA 0xE7C7F80 / 0xE7C7F88), 4 bytes each.
  * The FOV cave (fov\fov.asm) uses the method of Kemerd / VIctory-NVIDIA-RT (GPL-3).
@@ -49,8 +50,8 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-ours5"
-#define DIR_      "/data/vi-patch"
+#define VERSION   "1.0.0"
+#define DIR_      "/data/leonida-ee"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
 #define FPS       60
@@ -63,11 +64,11 @@ static FILE *g_log;
 static void lg(const char *fmt, ...) {
     char b[1024]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     if (g_log) { fprintf(g_log, "%s\n", b); fflush(g_log); }
-    klog_printf("[vi-patch] %s\n", b);
+    klog_printf("[leonida-ee] %s\n", b);
 }
 static void notify(const char *fmt, ...) {
     notify_t n; va_list ap; memset(&n, 0, sizeof n);
-    strcpy(n.msg, "VI-Patch: ");
+    strcpy(n.msg, "Leonida Enhanced: ");
     va_start(ap, fmt); vsnprintf(n.msg + strlen(n.msg), 2000, fmt, ap); va_end(ap);
     lg("NOTE %s", n.msg);
     sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
@@ -149,7 +150,7 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
     return 0;
 }
 
-/* ------------------------------------------------------------ config: /data/vi-patch/vipatch.txt */
+/* ------------------------------------------------------------ config: /data/leonida-ee/vipatch.txt */
 #define CFG DIR_ "/vipatch.txt"
 static int g_on[48];
 static void load_config(int n) {
@@ -158,7 +159,7 @@ static void load_config(int n) {
     if (!f) {
         f = fopen(CFG, "w");
         if (f) {
-            fprintf(f, "# VI-Patch Payload " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
+            fprintf(f, "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
                        "# every time GTA VI starts (the payload stays running until rest mode / power off).\n"
                        "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
                        "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
@@ -166,10 +167,10 @@ static void load_config(int n) {
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
-                       "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
+                       "# Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
-                       "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
-                       "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
+                       "# Radio: music in /data/leonida-ee/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
+                       "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
                        "# the network error, and the Store dot is hidden. For offline play only.\n"
@@ -244,7 +245,7 @@ static int apply_group(uint64_t base, const struct pgroup *g) {
     return 0;
 }
 
-/* ------------------------------------------------------------ FOV: /data/vi-patch/fov.txt, applied live */
+/* ------------------------------------------------------------ FOV: /data/leonida-ee/fov.txt, applied live */
 #define FOVCFG   DIR_ "/fov.txt"
 #define FOV_S    0xe7c7f80u     /* u32 percent, third person (0 = not set) */
 #define FOV_SFP  0xe7c7f88u     /* u32 percent, first person */
@@ -258,18 +259,18 @@ static int keyis(const char *k, const char *w) {   /* case-insensitive prefix ma
     return *k == '=' || *k == ' ' || *k == '	';              /* whole word: "fov" must not match "fov_fp" */
 }
 static int fov_clamp(int v) { return v < FOV_MIN ? FOV_MIN : v > FOV_MAX ? FOV_MAX : v; }
-/* first-person percent for S+8, set by the VI-PATCH > Camera > "First Person FOV" row (fpfov_tick, FP-FOV-ROW.md).
+/* first-person percent for S+8, set by the LEONIDA > Camera > "First Person FOV" row (fpfov_tick, FP-FOV-ROW.md).
    100 = neutral: the cave leaves the game's own first-person FOV (Settings > Camera > First Person) as it is. */
 static int g_fp_pct = 100;
 static int fov_read(int *tp, int *fp) {
     FILE *f = fopen(FOVCFG, "r");
     if (!f) {
         if ((f = fopen(FOVCFG, "w"))) {
-            fprintf(f, "# VI-Patch third person FOV: percent of the normal view (100 = game), 30 to 400.\n"
+            fprintf(f, "# Leonida Enhanced third person FOV: percent of the normal view (100 = game), 30 to 400.\n"
                        "# Save the file and the view changes within about a second while you play.\n"
                        "# 100 = 80 deg wide, 120 = 90, 150 = 103, 200 = 118, 300 = 137, 400 = 147.\n"
                        "# First person FOV: the game's own slider (Settings > Camera > First Person), and on top of it\n"
-                       "# Settings > VI-PATCH > Camera > First Person FOV (wider range).\n"
+                       "# Settings > LEONIDA > Camera > First Person FOV (wider range).\n"
                        "fov=100\n");
             fclose(f);
         }
@@ -284,7 +285,7 @@ static int fov_read(int *tp, int *fp) {
     }
     fclose(f);
     if (t <= 0) t = 100;
-    p = g_fp_pct;                    /* first person: the VI-PATCH row on top of the game's own FOV slider; 100 (row Off) = cave neutral */
+    p = g_fp_pct;                    /* first person: the LEONIDA row on top of the game's own FOV slider; 100 (row Off) = cave neutral */
     *tp = fov_clamp(t); *fp = fov_clamp(p);
     return 0;
 }
@@ -401,11 +402,11 @@ static int in_own(const struct pgroup *g) {
     return 0;
 }
 
-/* Settings > Camera > VI-Patch > "Third Person Field of View" (our own menu row, group Unlock hidden settings):
+/* Settings > Camera > LEONIDA > "Third Person Field of View" (our own menu row, group Unlock hidden settings):
    value v 0..74 -> 30 + 5*v percent (14 = 100 %). While the row is in the game it drives the FOV, fov.txt is ignored. */
 static uint32_t g_own_last = 0xffffffffu;
 /* The game does not keep this (PC) field on PS5: at every launch it comes back as the stock value 2.
-   So the payload keeps the slider value in /data/vi-patch/fovrow.txt and puts it back (14 = 100 % the first time). */
+   So the payload keeps the slider value in /data/leonida-ee/fovrow.txt and puts it back (14 = 100 % the first time). */
 static uint32_t fovrow_saved(void) {
     FILE *m = fopen(DIR_ "/fovrow.txt", "r"); int s = 14;
     if (m) { if (fscanf(m, "%d", &s) != 1) s = 14; fclose(m); }
@@ -478,7 +479,7 @@ static uint32_t g_wx_last = 0; static int64_t g_wx_next = 0;
 static void wx_tick(uint64_t obj) {
     float f = 0;
     if (!row_here(WXROW_TITLE_RVA, WXROW_TITLE)) return;
-    if (!file_exists("/data/vi-patch/wxrow.init")) { phys_rw(obj + WXROW_FIELD, &f, 4, 1); file_touch("/data/vi-patch/wxrow.init"); }
+    if (!file_exists(DIR_ "/wxrow.init")) { phys_rw(obj + WXROW_FIELD, &f, 4, 1); file_touch(DIR_ "/wxrow.init"); }
     if (phys_rw(obj + WXROW_FIELD, &f, 4, 0)) return;
     uint32_t v = f < 0.5f ? 0 : f > 16.5f ? 17 : (uint32_t)(f + 0.5f);
     if (v == 0) { if (g_wx_last) { rq(RQ_WEATHER, 0xFFFFFFFFu); lg("Weather row: released"); } g_wx_last = 0; return; }
@@ -495,7 +496,7 @@ static void wx_tick(uint64_t obj) {
 static uint32_t g_td_last = 0;
 static void td_tick(uint64_t obj) {
     if (!row_here(TDROW_TITLE_RVA, TDROW_TITLE)) return;
-    uint32_t v = field_u32(obj, TDROW_FIELD, "/data/vi-patch/tdrow.init", 24);
+    uint32_t v = field_u32(obj, TDROW_FIELD, DIR_ "/tdrow.init", 24);
     if (v > 24) v = 24;
     if (v && v != g_td_last) { uint32_t h = v % 24; rq(RQ_TIME, h + 1); lg("Time row: %02u:00 (request)", h); }
     g_td_last = v;
@@ -515,7 +516,7 @@ static int season_active(uint32_t *set, uint32_t *cyc) {          /* sets[[0xD79
 static uint32_t g_sn_last = 0, g_sn_save_set = 0, g_sn_save_cyc = 0; static int64_t g_sn_next = 0;
 __attribute__((unused)) static void sn_tick(uint64_t obj, int weatherfix_on) {
     if (!row_here(SNROW_TITLE_RVA, SNROW_TITLE)) return;
-    uint32_t v = field_u32(obj, SNROW_FIELD, "/data/vi-patch/snrow.init", 4), s = 0, c = 0;
+    uint32_t v = field_u32(obj, SNROW_FIELD, DIR_ "/snrow.init", 4), s = 0, c = 0;
     if (v > 4) v = 4;
     int have = season_active(&s, &c);
     if (v == 0) {
@@ -561,7 +562,7 @@ static int code_is(uint32_t rva, const char *hex) {       /* bytes at rva == hex
     hexb(hex, want, sizeof want);
     return n <= 16 && !phys_rw(g_base + rva, cur, n, 0) && !memcmp(cur, want, n);
 }
-/* ---- VI-PATCH tab ON/OFF rows (own rows, OWNTAB.md W3): value byte in our bss, the game never saves it.
+/* ---- LEONIDA tab ON/OFF rows (own rows, OWNTAB.md W3): value byte in our bss, the game never saves it.
    First sight: the row shows the patch's current state (vipatch.txt). Then a change of the row switches the patch live,
    with live-safe writes: No Vignette = one byte per site (jne -> jno, same target), No Dark Edges = load addresses only. */
 struct vtog { uint32_t title_rva; const char *key; uint32_t val_rva; const struct pline *l; int n; const struct pline *alt; int altn; const char *name; int cfg; };
@@ -711,12 +712,12 @@ static void uw_tick(void) {
         if (i32 >= 0 && g_on[i32] != (v == 2)) { g_on[i32] = v == 2; cfg_set("Ultrawide 32:9", v == 2); }
     }
 }
-/* ---- VI-PATCH > Camera > "First Person FOV" (own uint row 0..74, value u32 in our bss, the game never saves it; FP-FOV-ROW.md).
+/* ---- LEONIDA > Camera > "First Person FOV" (own uint row 0..74, value u32 in our bss, the game never saves it; FP-FOV-ROW.md).
    0 = Off: S+8 = 100, the FOV cave leaves the first-person view alone, only the game's own First Person > Field of View
    setting counts. 1..74 -> 30 + 5*v percent (14 = 100 %, 35..400 %), the same mapping as the old third-person row.
    The cave multiplies tan(FOV/2) of the FINAL first-person camera FOV, i.e. after the game applied its own slider, so the
    two stack (game slider = base, row = zoom on top) and nobody writes the other's value: they cannot fight.
-   The value is kept in /data/vi-patch/fpfovrow.txt (no file = 0 = Off) and put back into the row at first sight. */
+   The value is kept in /data/leonida-ee/fpfovrow.txt (no file = 0 = Off) and put back into the row at first sight. */
 #define FPFOV_MAX  74u
 #define FPFOV_FILE DIR_ "/fpfovrow.txt"
 #define GAME_FPFOV     0x8ECu          /* settings obj+0x8EC: game's MO_FPS_FOV (uint 0..20, default 13), read only, for the log */
@@ -753,7 +754,7 @@ static void fpfov_tick(void) {
     if (v) notify("First person FOV %u%%", 30 + 5 * v); else notify("First person FOV off (game setting)");
 }
 /* ---- Offline Store notice (gSN, asm/store_notice.asm): the text of the game's network box after a Store selection.
-   /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_tick writes it to
+   /data/leonida-ee/store.txt, UTF-8, one line per line (made with the default below when missing). store_tick writes it to
    ST_TEXT as one string with the game's line break "~n~" before the group goes in, and again whenever the file
    changes. At most ST_LINES lines of ST_LINE bytes, which always fit ST_TMAX (8 x 120 + 7 "~n~" = 981 B); longer
    lines are cut and lines past the limit dropped, both logged. The title is the game's own "Store" label. */
@@ -766,7 +767,7 @@ static void fpfov_tick(void) {
 _Static_assert(ST_LINES * ST_LINE + (ST_LINES - 1) * 3 < ST_TMAX, "store text limits must fit ST_TMAX");
 static const char ST_DEFAULT[] =
     "The Store needs a PSN connection and is not available offline.\n"
-    "You can change this text in /data/vi-patch/store.txt.\n";
+    "You can change this text in /data/leonida-ee/store.txt.\n";
 static int64_t g_store_mtime = -1;
 static uint32_t g_store_count;
 static size_t utf8_cut(const char *s, size_t n) {      /* n, moved back so no UTF-8 sequence is split */
@@ -968,7 +969,7 @@ static int g_fc_init; static uint32_t g_fc_tog; static float g_fc_speed, g_fc_lo
 static void fc_save(float speed, float look) {
     FILE *f = fopen(FCCFG, "w");
     if (!f) return;
-    fprintf(f, "# VI-Patch Freecam (R3 + D-pad Left). Left stick move, right stick look, R1 / L1 up / down,\n"
+    fprintf(f, "# Leonida Enhanced Freecam (R3 + D-pad Left). Left stick move, right stick look, R1 / L1 up / down,\n"
                "# R2 faster (x5), L2 slower (x0.1), D-pad Up / Down speed x2 / /2 (saved here).\n"
                "# speed = metres per second (0.25 to 128), look = turn speed in radians per second.\n"
                "speed=%.2f\nlook=%.2f\n", (double)speed, (double)look);
@@ -1027,7 +1028,7 @@ static void fc_tick(void) {
 /* Gyro aim v7 (GYRO-AIM.md): the cave turns the active game camera directly (method: Gyro4All by gfgerard, MIT).
    Settings in the cave's state S (runs/gyroaim/gyro.c struct S): +0x20 mode, sens_yaw, sens_pitch, dz, smooth,
    +0x4C local (0 = player space), +0xBC tpoff, fpoff. Written every second (the game clears this bss once after start).
-   VI-PATCH > Camera rows: Gyro Aim (on/off = the "Gyro aim" group, tog_tick), Third Person, First Person,
+   LEONIDA > Camera rows: Gyro Aim (on/off = the "Gyro aim" group, tog_tick), Third Person, First Person,
    Sensitivity X (yaw, row 14) and Sensitivity Y (pitch, row 18), 1-30, 10 = 1.0 (saved in gyrorows.txt; PR #151 by
    FranLMSP, rows placed for 2.0). gyro.txt = invert_x / invert_y and the advanced values. */
 struct gyset { uint32_t mode; float sens_yaw, sens_pitch, dz, smooth; };
@@ -1038,7 +1039,7 @@ static uint32_t g_gyr[6] = { 1, 1, 10, 10, 0, 0 }; /* rows: third / first person
 static int g_gyr_last = -1;
 static void gy_write_default(void) {
     FILE *f = fopen(GYCFG, "w"); if (!f) return;
-    fprintf(f, "# VI-Patch Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot and turn the controller to aim).\n"
+    fprintf(f, "# Leonida Enhanced Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot and turn the controller to aim).\n"
                "# The Camera rows (third / first person, sensitivity X / Y, invert X / Y) are used when they are there; these are the rest.\n"
                "# sensitivity = camera degrees per controller degree (only without the Sensitivity X / Y rows), 0.1 to 10.\n"
                "# pitch = extra factor for up/down on top of the Y row (1 = same as left/right).\n"
@@ -1203,7 +1204,7 @@ static int player_running(void) {           /* the player holds UDP 127.0.0.1:91
     int busy = bind(s, (struct sockaddr *)&a, sizeof a) != 0;
     close(s); return busy;
 }
-/* Radio Volume row (VI-PATCH > Experimental, row 10): 0..10 = 0..100 % of the player's own stream (vi-radio.elf "vol N",
+/* Radio Volume row (LEONIDA > Experimental, row 10): 0..10 = 0..100 % of the player's own stream (vi-radio.elf "vol N",
    pkt 5 to its audio service). Not the game or the PS5 system volume. Default 6 (60 %, the player's own default is 70).
    Saved in radiovol.txt; written into radio.txt before the player starts, so it starts at that level with no notification. */
 #define RADVOL_FILE DIR_ "/radiovol.txt"
@@ -1222,9 +1223,9 @@ static void radio_txt_volume(int pct) {      /* volume= line of the player's rad
     if (f) { n = fread(buf, 1, sizeof buf - 1, f); fclose(f); }
     buf[n] = 0;
     if (!had) {                              /* same text the player writes when the file is missing, our volume */
-        o = (size_t)snprintf(out, sizeof out, "# VI-Patch radio. Put music (mp3 / flac / wav / ogg) in /data/vi-patch/radio/ or USB:/radio/\n"
+        o = (size_t)snprintf(out, sizeof out, "# Leonida Enhanced radio. Put music (mp3 / flac / wav / ogg) in /data/leonida-ee/radio/ or USB:/radio/\n"
             "# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=%d\n"
-            "# autostart=1: play right away; 0: wait for Radio -> On in the VI-PATCH tab\nautostart=0\n", pct);
+            "# autostart=1: play right away; 0: wait for Radio -> On in the LEONIDA tab\nautostart=0\n", pct);
     } else {
         for (char *l = buf; *l && o < sizeof out - 64;) {
             char *e = strchr(l, '\n'); size_t len = e ? (size_t)(e - l) + 1 : strlen(l);
@@ -1249,7 +1250,7 @@ static void player_start(void) {
 }
 static void player_cmd(const char *cmd);
 /* game start: "stop" to the running player (it leaves its loop on C_STOP and its main returns = the process ends, lock
-   port 9118 free), wait up to 2 s, then start the embedded player again: it rescans /data/vi-patch/radio + USB:/radio
+   port 9118 free), wait up to 2 s, then start the embedded player again: it rescans /data/leonida-ee/radio + USB:/radio
    (new songs / USB sticks) and starts paused. */
 static void player_restart(void) {
     if (player_running()) {
@@ -2162,7 +2163,7 @@ static void lv_tick(void) {
       lookup 0x1F6B340 (a game UI thread). Pass 1: the UI image factory 0x8EE1900(1, 1, &{128, 128}, 0, 0, 0)
       (= RawImage::Create, format 1 RGBA) -> image, count +1. It never makes a GPU texture (+0x10 stays 0, any thread).
    2. image +0x38 -> plane {u32 w, u32 h, u64 pitch, u64 size, u8 *data}: 128 rows of 512 B from RI_ICON_RGBA (ri_icon.h,
-      made from one .rgba file by the Makefile; /data/vi-patch/radio/icon-bgra.txt swaps R and B for a test).
+      made from one .rgba file by the Makefile; /data/leonida-ee/radio/icon-bgra.txt swaps R and B for a test).
    3. Pass 2: the hook starts one helper thread (libkernel pthread_create) that calls GetTexture 0x8EF1290(image, tm)
       (image vtable slot 22) with tm = [[0xAF8D9F0] + 0x9E80] (UI HAL's texture manager, vtable 0xA3E59A8; the other HAL
       0xAF8D9F8 as fallback). Off the render thread that call queues the texture and waits until the render thread made it,
@@ -2236,7 +2237,7 @@ static uint64_t ic_check_tex(uint64_t img, uint64_t tex) {
 }
 #define RI_OWN_ICON 1   /* own VI icon ON again, through the image hook (ip_tick, runs/iconfix/ICONFIX.md): the slot swap
                            (ic_follow) crashed when the game unloaded the wheel icons while playing (console 2026-12-03) */
-/* Folders in Custom (issues #131 / #149, design B): the player writes /data/vi-patch/radio/folders.txt (N, then
+/* Folders in Custom (issues #131 / #149, design B): the player writes /data/leonida-ee/radio/folders.txt (N, then
    k|songs|cover 0/1|name per folder) and covers/<k>.rgba (128x128 RGBA). The steps below make ONE texture per folder
    (its cover, else the VI icon), all ours and all pinned; the image hook hands the wheel the current folder's one.
    L3 with the wheel open on Custom = next folder (rc_pad). Nothing of ours goes into
@@ -2605,7 +2606,7 @@ static void rc_fast(void) {
         g_rc_play = play;
     }
 }
-/* Color filter (PR #105, SoftCastleCode): rows 15 / 16 of the VI-PATCH tab (runs/owntab TOG_ROWS) */
+/* Color filter (PR #105, SoftCastleCode): rows 15 / 16 of the LEONIDA tab (runs/owntab TOG_ROWS) */
 #define CFROW_TITLE_0 OWNTOG_TITLE_15
 #define CFROW_VAL_0   OWNTOG_VAL_15
 #define CFROW_TITLE_1 OWNTOG_TITLE_16
@@ -2632,7 +2633,7 @@ static const struct cf_preset CF_PRESETS[] = {
   { "Matrix", CF_VARS, 0, 10, CF_V_MATRIX, CF_NV(CF_V_MATRIX) },
 };
 #define CF_N (int)(sizeof CF_PRESETS / sizeof CF_PRESETS[0])
-/* ---- Color filter rows (VI-PATCH tab, payload only): one of the game's own timecycle modifiers as a live color look,
+/* ---- Color filter rows (LEONIDA tab, payload only): one of the game's own timecycle modifiers as a live color look,
    through the per-frame override slot. Steps aside while the game holds the slot (colorfilter.h). */
 #define CFCFG DIR_ "/colorfilter.txt"
 static struct cf_state g_cf; static struct cf_ui g_cfu; static int32_t g_cf_idx[CF_N];
@@ -2921,14 +2922,14 @@ static void own_tick(void) {
         if (st != S_ORIG || apply_group(g_base, g)) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
         lg("%s: applied (own memory block)", g->name); ok++;
     }
-    if (ok) memset(g_tog_last, 0xff, sizeof g_tog_last);   /* VI-PATCH rows show the new state (Gyro Aim row: on) */
+    if (ok) memset(g_tog_last, 0xff, sizeof g_tog_last);   /* LEONIDA rows show the new state (Gyro Aim row: on) */
     if (bad) notify("%d patches could not be added (see payload.log)", bad);
 }
 static void fov_tick(void) {
     int t, p;
-    fpfov_tick();                            /* VI-PATCH > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
+    fpfov_tick();                            /* LEONIDA > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
     store_tick();                            /* Offline Store notice: store.txt edits, log */
-    radvol_tick();                           /* VI-PATCH > Experimental > Radio Volume row -> player "vol N" */
+    radvol_tick();                           /* LEONIDA > Experimental > Radio Volume row -> player "vol N" */
     fov_read(&t, &p);
     if (g_game) rows_tick();
     /* third-person FOV menu row removed (user 2026-11-29: value not stable); third person follows fov.txt only */
@@ -3036,10 +3037,72 @@ static uint64_t patch_game(pid_t pid, int n) {
             if (g->name[0] == '4') { uint8_t lock = 3; phys_rw(base + 0xe7bbb08, &lock, 1, 1); }   /* 3 vblanks at 120 Hz = 40 */
         }
     }
-    if (skipped) notify("%d patches applied, %d skipped (see /data/vi-patch/payload.log)", ok + already, skipped);
+    if (skipped) notify("%d patches applied, %d skipped (see /data/leonida-ee/payload.log)", ok + already, skipped);
     else notify("%d patches applied", ok + already);
     lg("done: %d applied, %d already, %d skipped, %d later", ok, already, skipped, later);
     return base;
+}
+
+/* ------------------------------------------------------------ first start after VI-Patch
+   Leonida Enhanced keeps its files in DIR_. On the first start (no vipatch.txt in DIR_ yet) with a VI-Patch folder
+   present, the settings files are copied over and the radio folder (music, can be GBs) is moved with one rename on the
+   same filesystem. The old folder is never deleted: its settings stay as they were, plus a note where they went. */
+#define OLD_DIR "/data/vi-patch"
+static int copy_file(const char *from, const char *to) {
+    FILE *a = fopen(from, "rb"), *b; char buf[4096]; size_t n; int r = 0;
+    if (!a) return -1;
+    if (!(b = fopen(to, "wb"))) { fclose(a); return -1; }
+    while ((n = fread(buf, 1, sizeof buf, a)) > 0) if (fwrite(buf, 1, n, b) != n) { r = -1; break; }
+    if (ferror(a)) r = -1;
+    fclose(a);
+    if (fclose(b)) r = -1;
+    return r;
+}
+static int dir_empty(const char *p) {
+    DIR *d = opendir(p); struct dirent *e; int empty = 1;
+    if (!d) return 1;
+    while (empty && (e = readdir(d))) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) empty = 0;
+    closedir(d);
+    return empty;
+}
+static void migrate_from_vipatch(void) {
+    static const char *FILES[] = { "vipatch.txt", "fov.txt", "freecam.txt", "gyro.txt", "gyrorows.txt", "fpfovrow.txt",
+                                   "radiovol.txt", "colorfilter.txt", "store.txt", "fovrow.txt", "wxrow.init", "tdrow.init" };
+    static const char OLD_STORE[] = "The Store needs a PSN connection and is not available offline.\n"
+                                    "You can change this text in " OLD_DIR "/store.txt.\n";
+    struct stat st; char from[128], to[128], done[512] = ""; size_t o = 0; int n = 0, fail = 0;
+    if (!stat(CFG, &st) || stat(OLD_DIR "/vipatch.txt", &st)) return;        /* ours already, or nothing to take over */
+    lg("first start: taking over the settings of VI-Patch from " OLD_DIR);
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+        snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", FILES[i]);
+        if (stat(from, &st)) continue;
+        if (copy_file(from, to)) { lg("  %s: copy FAILED", FILES[i]); fail++; continue; }
+        lg("  %s: copied (%lld bytes)", FILES[i], (long long)st.st_size);
+        o += (size_t)snprintf(done + o, o < sizeof done ? sizeof done - o : 0, "%s%s", n ? ", " : "", FILES[i]); n++;
+    }
+    /* store.txt still holding VI-Patch's default text would tell the player to edit the old folder */
+    FILE *f = fopen(ST_FILE, "rb"); char cur[sizeof OLD_STORE + 1]; size_t len = 0;
+    if (f) { len = fread(cur, 1, sizeof cur, f); fclose(f); }
+    if (len == sizeof OLD_STORE - 1 && !memcmp(cur, OLD_STORE, len) && (f = fopen(ST_FILE, "wb"))) {
+        fputs(ST_DEFAULT, f); fclose(f); lg("  store.txt: VI-Patch's default text, replaced with ours (new path)");
+    }
+    if (!stat(OLD_DIR "/radio", &st) && S_ISDIR(st.st_mode)) {
+        if (!stat(RADIO_DIR, &st) && dir_empty(RADIO_DIR)) rmdir(RADIO_DIR);
+        if (!stat(RADIO_DIR, &st)) lg("  radio/: " RADIO_DIR " already exists, " OLD_DIR "/radio left where it is");
+        else if (rename(OLD_DIR "/radio", RADIO_DIR)) { lg("  radio/: move FAILED, music stays in " OLD_DIR "/radio"); fail++; }
+        else lg("  radio/: moved to " RADIO_DIR);
+    }
+    if ((f = fopen(DIR_ "/migrated.txt", "w"))) {
+        fprintf(f, "Settings taken over from %s by Leonida Enhanced Edition %s: %s%s\n", OLD_DIR, VERSION, done,
+                fail ? " (some steps failed, see payload.log)" : "");
+        fclose(f);
+    }
+    if ((f = fopen(OLD_DIR "/MOVED-TO-LEONIDA-EE.txt", "w"))) {
+        fprintf(f, "Leonida Enhanced Edition copied these settings to %s and moved the radio folder there.\n"
+                   "The files here are no longer read. They are kept as they were; delete the folder when you like.\n", DIR_);
+        fclose(f);
+    }
+    notify("settings taken over from VI-Patch%s", fail ? " (some failed, see payload.log)" : "");
 }
 
 #include <sys/time.h>
@@ -3048,10 +3111,11 @@ int main(void) {
     memset(&sa, 0, sizeof sa); sa.sin_family = AF_INET; sa.sin_port = htons(LOCK_PORT);
     sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (lock < 0 || bind(lock, (struct sockaddr *)&sa, sizeof sa)) { notify("already running"); return 1; }
-    syscall(SYS_thr_set_name, -1, "vi-patch.elf");
+    syscall(SYS_thr_set_name, -1, "leonida-ee.elf");
     mkdir(DIR_, 0777);
     g_log = fopen(DIR_ "/payload.log", "w");
-    lg("VI-Patch Payload v%s fw %08x", VERSION, kernel_get_fw_version());
+    lg("Leonida Enhanced Edition v%s fw %08x", VERSION, kernel_get_fw_version());
+    migrate_from_vipatch();                  /* first start after VI-Patch: its settings and music come along */
 
     int ng = sizeof GROUPS / sizeof GROUPS[0];
     const struct pgroup *fovg = NULL;

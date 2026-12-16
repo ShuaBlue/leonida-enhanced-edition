@@ -6,7 +6,7 @@
 ;   right stick = look
 ;   R1 / L1     = up / down (world vertical)
 ;   R2 (analog) = faster, up to x5        L2 (analog) = slower, down to x0.1
-;   D-pad Up / Down = base speed x2 / /2 (0.25 .. 128 m/s, kept by the payload in /data/vi-patch/freecam.txt)
+;   D-pad Up / Down = base speed x2 / /2 (0.25 .. 128 m/s, kept by the payload in /data/leonida-ee/freecam.txt)
 ; The game keeps running (animations, cutscenes, traffic); pad 1 input is hidden from the game, so the
 ; character stands still.
 ;

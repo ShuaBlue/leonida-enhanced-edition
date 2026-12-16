@@ -1,6 +1,6 @@
 ; Offline Store notice (payload only, own memory block). Offline the pause menu's Store page can never load: it shows
 ; empty tiles for 10 s, then the game's "No Network Connection (Error: 0x50150001)" box, whose button closes the page.
-; This puts our own text (/data/vi-patch/store.txt, written to SN_TEXT by the payload) and a single Back button into
+; This puts our own text (/data/leonida-ee/store.txt, written to SN_TEXT by the payload) and a single Back button into
 ; that same box, raised at once, so the game's own flow closes it and the page as before. Nothing else changes.
 ;
 ; Site 1 0x8C21397 (ui_input_binding_send: call script_event_push 0x2FAE110, 5 B) -> sel. Pass-through; only when the

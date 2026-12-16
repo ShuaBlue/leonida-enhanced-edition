@@ -6,7 +6,7 @@
 ;
 ; Where the FOV value comes from (percent of tan(FOV/2); 100 = game value):
 ;   S = RVA 0xE7C7F80 (bss tail page, zero at start; Weather 3.3 0xE7C7F00..07, ultrawide v0.3 0xE7C7F40..57)
-;     S+0x0 u32 pct   third person, written LIVE by the VI-Patch payload from /data/vi-patch/fov.txt (0 = not set)
+;     S+0x0 u32 pct   third person, written LIVE by the payload from /data/leonida-ee/fov.txt (0 = not set)
 ;     S+0x8 u32 pct   first person (view-mode controller +0x98 == 2, fov_fp.asm), from fov.txt (0 = not set)
 ;   D = RVA 0x9EC9F00 (zero tail of the read-only segment, CAS-UPSCALE.md 2.3; XML 0x0A2C9F00), read only:
 ;     D+0x0  float dK  = K - 1  ultrawide letterbox: tan(fovV/2) *= K   (K = 2160 / band rows)

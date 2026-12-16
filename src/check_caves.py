@@ -3,7 +3,7 @@
 
   python3 check_caves.py            check, exit 1 on any problem
   python3 check_caves.py --report   also print the free gaps of each zone
-  python3 check_caves.py --compat   also list, for every other project's range ("ext" rows), the VI-Patch mods that
+  python3 check_caves.py --compat   also list, for every other project's range ("ext" rows), the Leonida Enhanced mods that
                                     overlap it (those cannot run together with it)
 """
 import os

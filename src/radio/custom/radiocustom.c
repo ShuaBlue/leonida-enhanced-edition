@@ -1,5 +1,5 @@
 /* radiocustom: adds a "Custom" (VI-Patch Radio) entry to GTA VI's radio wheel, or undoes it.
- * Mode from /data/vi-patch/radio/custom.txt: "add" or "undo". Log: /data/vi-patch/radio/custom.log.
+ * Mode from /data/leonida-ee/radio/custom.txt: "add" or "undo". Log: /data/leonida-ee/radio/custom.log.
  * Recipe: RADIO.md "Radio wheel round 3". Radio object = [eboot + 0xDCEC6C0]: list of station pointers at +0x40,
  * count +0x840, wheel count +0x964 (the first N list entries are the wheel), current station +0xF68,
  * "list changed" +0x978.
@@ -20,7 +20,7 @@
 #include <sys/user.h>
 #include <ps5/kernel.h>
 
-#define DIR_     "/data/vi-patch/radio"
+#define DIR_     "/data/leonida-ee/radio"
 #define TITLE    "PPSA38500"
 #define OBJ_RVA  0xDCEC6C0u
 #define PAGE_RVA 0xE7C6000u      /* free bss page: clone station at +0, asset copy at +0x700 */
@@ -562,7 +562,7 @@ static int do_silent(uint64_t base, int secs) {
 }
 
 /* ---- label2 <key | hex hash>: sets the clone asset name hash (+0x8). T2 showed the wheel label disappears when this
- * hash changes, so the label key comes from it. "label2 VIP_TAB" (names hook text "VI-PATCH") proves whether the wheel
+ * hash changes, so the label key comes from it. "label2 VIP_TAB" (names hook text "LEONIDA") proves whether the wheel
  * label goes through the names hook; "label2 VIP_RADIO_CUSTOM" = "Custom"; "label2 tpl" = the template's hash back. */
 static int do_label2(uint64_t base, const char *line) {
     uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; char arg[64] = ""; uint32_t h, old, one = 1;

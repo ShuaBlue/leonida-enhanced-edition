@@ -1,11 +1,11 @@
 // VI-Patch radio player (vi-radio.elf): plays your music (mp3 / flac / wav / ogg) through the VI-Patch speaker
 // service in SceShellUI (UDP 127.0.0.1:9110, see svc/vi_radio_svc.c). Starts the service itself if needed.
-//   music:    /data/vi-patch/radio/  and  /mnt/usb0..7/radio/
-//   settings: /data/vi-patch/radio/radio.txt   (mode=car|always, shuffle=1, volume=70)
-//   control:  UDP 127.0.0.1:9112 (for the VI-PATCH Settings rows) or /data/vi-patch/radio/cmd.txt (fallback):
+//   music:    /data/leonida-ee/radio/  and  /mnt/usb0..7/radio/
+//   settings: /data/leonida-ee/radio/radio.txt   (mode=car|always, shuffle=1, volume=70)
+//   control:  UDP 127.0.0.1:9112 (for the LEONIDA Settings rows) or /data/leonida-ee/radio/cmd.txt (fallback):
 //             next | prev | pause | resume | stop | vol N | mode car|always | status (UDP only: reply line)
 //   mode=car: plays only while the player is in a vehicle (read from GTA VI's memory), mode=always: everywhere.
-//   log:      /data/vi-patch/radio/radio.log   (also the service's lines from UDP 9119)
+//   log:      /data/leonida-ee/radio/radio.log   (also the service's lines from UDP 9119)
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -28,7 +28,7 @@
 #include "../svc/vr_inject.h"
 #include "onion/proc_dmap.h"
 
-#define DIR_      "/data/vi-patch/radio"
+#define DIR_      "/data/leonida-ee/radio"
 #define LOCK_PORT 9118
 #define MAXT      4096
 #define CHUNK     2048                         // decoded frames per read
@@ -74,7 +74,7 @@ static double now_s(void) {
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-/* radio inject (RADIO-INJECT.md, default; /data/vi-patch/radio/tv.txt = old TV path): the music goes into the game's own wave player
+/* radio inject (RADIO-INJECT.md, default; /data/leonida-ee/radio/tv.txt = old TV path): the music goes into the game's own wave player
    through a ring in game memory instead of the ShellUI TV service. */
 static int g_inject;
 static void ri_pkt(uint8_t type, const void *data, int bytes);
@@ -116,7 +116,7 @@ static void load_settings(void) {
     FILE *f = fopen(DIR_ "/radio.txt", "r");
     if (!f) {
         if ((f = fopen(DIR_ "/radio.txt", "w"))) {
-            fprintf(f, "# VI-Patch radio. Put music (mp3 / flac / wav / ogg) in /data/vi-patch/radio/ or USB:/radio/\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\n# autostart=1: play right away; 0: wait for Radio -> On in the VI-PATCH tab\nautostart=0\n");
+            fprintf(f, "# Leonida Enhanced radio. Put music (mp3 / flac / wav / ogg) in /data/leonida-ee/radio/ or USB:/radio/\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\n# autostart=1: play right away; 0: wait for Radio -> On in the LEONIDA tab\nautostart=0\n");
             fclose(f);
         }
         return;
@@ -170,7 +170,7 @@ static void scan_files(const char *dir, const char *fname) {
 }
 /* station.txt (first non-empty line, not starting with #) = the name on the wheel; cover.png / cover.jpg / cover.jpeg =
    the wheel icon: decoded (stb_image, public domain, PNG + JPEG only), centre-cropped to a square, scaled to 128x128 RGBA
-   and written to /data/vi-patch/radio/covers/<k>.rgba for the payload (issue #131, bystritskiy's idea). */
+   and written to /data/leonida-ee/radio/covers/<k>.rgba for the payload (issue #131, bystritskiy's idea). */
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
@@ -434,7 +434,7 @@ static size_t lbl_part(char *dst, size_t room, const char *s, size_t max) {
 enum { C_NONE, C_NEXT, C_PREV, C_STOP, C_JUMP, C_FOLDER };
 static int g_want_folder = -1;
 static int g_paused;                           // what the service was told (user pause OR auto pause)
-static int g_user_pause = 1, g_auto_pause;   /* starts Off: plays only after Radio -> On (VI-PATCH tab / resume), unless autostart=1 */
+static int g_user_pause = 1, g_auto_pause;   /* starts Off: plays only after Radio -> On (LEONIDA tab / resume), unless autostart=1 */
 static void apply_pause(void) {
     int eff = g_user_pause || g_auto_pause;
     if (eff == g_paused) return;
@@ -442,7 +442,7 @@ static void apply_pause(void) {
     pkt(eff ? 6 : 7, NULL, 0);
 }
 static double g_cmd_t;
-static int g_ctl = -1;                         // UDP 127.0.0.1:9112 control port (VI-PATCH Settings rows)
+static int g_ctl = -1;                         // UDP 127.0.0.1:9112 control port (LEONIDA Settings rows)
 static int g_cur;                              // playlist index now playing
 static char g_title[256];
 static void apply_mode(void);
@@ -788,7 +788,7 @@ static int poll_game(void) {
             g_gpid = p;
             g_inveh = -1;
             g_gbase = 0x400000;
-            if (p >= 0) L("game: GTA VI pid %d (eboot base 0x400000, as in every VI-Patch log)", (int)p);
+            if (p >= 0) L("game: GTA VI pid %d (eboot base 0x400000, as in every payload log)", (int)p);
             else L("game: GTA VI not running");
         }
     }
@@ -892,10 +892,10 @@ done:
 }
 
 int main(void) {
-    mkdir("/data/vi-patch", 0777);
+    mkdir("/data/leonida-ee", 0777);
     mkdir(DIR_, 0777);
     g_log = fopen(DIR_ "/radio.log", "w");
-    L("VI-Patch radio player v1");
+    L("Leonida Enhanced radio player v1");
 
     int lock = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in la;

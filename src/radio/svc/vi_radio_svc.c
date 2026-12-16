@@ -136,7 +136,7 @@ int main(void) {
     g_log_addr.sin_family = AF_INET;
     g_log_addr.sin_port = htons(VR_LOG_PORT);
     g_log_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    L("VI-Patch radio service v1 starting (pid %d)", (int)getpid());
+    L("Leonida Enhanced radio service v1 starting (pid %d)", (int)getpid());
 
     usleep(500 * 1000);
     int (*ao_init)(void) = sprx_sym("libSceAudioOut.sprx", "sceAudioOutInit");

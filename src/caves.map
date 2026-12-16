@@ -1,4 +1,4 @@
-# VI-Patch cave map (eboot 01.002.001): who owns which bytes of the two free areas in the eboot.
+# Leonida Enhanced cave map (eboot 01.002.001): who owns which bytes of the two free areas in the eboot.
 #
 #   text: 0x8F692DC..0x8F6C000  tail of the .text segment up to the next page (code caves, 11 556 B)
 #   bss : 0xE7C54E8..0xE7C8000  tail of the .data/.bss segment up to the next page (state / data, 11 032 B)
@@ -13,14 +13,14 @@
 #     every reservation, or (patches.h / XML lines) inside a reservation of another mod.
 # New mod: pick a free gap (python3 check_caves.py --report), add your rows here in the same PR.
 #
-# Rows with "ext" in the excl column are other projects' ranges (not VI-Patch), as measured or documented by them.
-# They are never an error: python3 check_caves.py --compat lists which VI-Patch mods overlap each of them (those cannot
+# Rows with "ext" in the excl column are other projects' ranges (not Leonida Enhanced), as measured or documented by them.
+# They are never an error: python3 check_caves.py --compat lists which Leonida Enhanced mods overlap each of them (those cannot
 # run together with it).
 #
 # zone | start     | end (excl.) | owner                  | excl     | note
 text   | 0x8F692E0 | 0x8F69380   | First person           |          | camera switch cave
 text   | 0x8F69380 | 0x8F69400   | Own block loader       |          | asm/ownload.asm, one-shot, 127 B (kept out of LPZ Framegen's 0x8F6A600..0x8F6BD31)
-text   | 0x8F69400 | 0x8F69580   | Unlock hidden settings |          | names / VI-PATCH requests cave (0x8F69400) + owntab lookup (0x8F6954C)
+text   | 0x8F69400 | 0x8F69580   | Unlock hidden settings |          | names / LEONIDA requests cave (0x8F69400) + owntab lookup (0x8F6954C)
 text   | 0x8F6A220 | 0x8F6A26C   | Ultrawide 21:9         | uw       | asm/uw_fov.asm (aspect immediate at +0x11 / +0x3F)
 text   | 0x8F6A220 | 0x8F6A26C   | Ultrawide 32:9         | uw       |
 text   | 0x8F6A270 | 0x8F6A39E   | FOV                    |          | asm/fov.asm (hook 0x8F6A2C1)
@@ -65,7 +65,7 @@ bss    | 0xE7C7D00 | 0xE7C7D5C   | Unlock hidden settings |          | own row v
 bss    | 0xE7C7E00 | 0xE7C7E80   | Freecam                |          | state (struct fcst)
 bss    | 0xE7C7E80 | 0xE7C7EC0   | 120 Hz                 |          | hzopen state
 bss    | 0xE7C7F00 | 0xE7C7F08   | Weather fix            |          | Weather 3.3 key
-bss    | 0xE7C7F20 | 0xE7C7F30   | Unlock hidden settings |          | VI-PATCH requests (weather, time, season, cycle)
+bss    | 0xE7C7F20 | 0xE7C7F30   | Unlock hidden settings |          | LEONIDA requests (weather, time, season, cycle)
 bss    | 0xE7C7F80 | 0xE7C7F90   | FOV                    |          | percent third / first person
 bss    | 0xE7C6F80 | 0xE7C6F88   | LPZ Framegen           | ext      | state (size not known: 8 B shown)
 bss    | 0xE7C7000 | 0xE7C7008   | LPZ Framegen           | ext      | state (size not known: 8 B shown)
