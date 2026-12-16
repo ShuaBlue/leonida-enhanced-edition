@@ -3119,9 +3119,9 @@ int main(void) {
     rename(DIR_ "/payload.log", DIR_ "/payload.log.1");   /* keep the previous session (one generation) */
     g_log = fopen(DIR_ "/payload.log", "w");
     {
-        time_t t = time(NULL); struct tm tm; char z[8] = "";
-        if (localtime_r(&t, &tm)) strftime(z, sizeof z, "%z", &tm);
-        lg("Leonida Enhanced Edition v%s fw %08x (log times are console local time, UTC%s)", VERSION, kernel_get_fw_version(), z);
+        time_t t = time(NULL); struct tm tm; char z[48] = "unknown";   /* the zone localtime_r resolved, as lg() uses it */
+        if (localtime_r(&t, &tm)) strftime(z, sizeof z, "%Z, UTC%z", &tm);
+        lg("Leonida Enhanced Edition v%s fw %08x, log times in time zone %s", VERSION, kernel_get_fw_version(), z);
     }
     migrate_from_vipatch();                  /* first start after VI-Patch: its settings and music come along */
 
