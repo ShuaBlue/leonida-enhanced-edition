@@ -295,6 +295,11 @@ static const struct pline gW32[] = {
 static const struct pline gX[] = {
   {0x65743b2, 1, "20", "01"},
 };
+/* Remote Play vibration fix by brianbri6 and VibePorter (issue #18): the vibration-available flag [r14+0x3d125] is forced
+   on instead of being read from the controller's audio port state (and al, cl -> mov al, 1) */
+static const struct pline gRPV[] = {
+  {0x44daf4f, 2, "20c8", "b001"},
+};
 /* No lens flare / No bloom: force the perf-mode timecycle slot (0xa727e9) to apply PhotoMode_LensFlaresMin / PhotoMode_BloomMin (same slot: only one) */
 static const struct pline gL[] = {
   {0xa7300e, 4, "2c5e924b", "94ade917"},
@@ -447,6 +452,7 @@ static const struct pgroup GROUPS[] = {
   {"Weather fix", 1, 2, g6},
   {"Rain fix", 1, 0, NULL},   /* payload only: data writes, rain_tick in vipatch.c */
   {"Close game fix", 0, 1, gX},
+  {"Remote Play vibration fix", 0, 1, gRPV},
   {"PS5 preset on PS5 Pro with PSSR", 0, 22, gPS},
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},
   {"No Dark Edges", 0, 5, gD},
