@@ -3674,7 +3674,10 @@ static void migrate_from_vipatch(void) {
         } else { radio = RADIO_MOVED; lg("  radio/: moved to " RADIO_DIR); }
     }
     if (fail) {
-        if ((f = fopen(MIG_RETRY, "w"))) { fputs(failed_nl, f); fclose(f); }
+        int wr = -1;
+        if ((f = fopen(MIG_RETRY, "w"))) { wr = fputs(failed_nl, f) < 0 ? -1 : 0; if (fclose(f)) wr = -1; }
+        if (wr) lg("  " MIG_RETRY ": write FAILED: the next start keeps the files written since and does not copy them "
+                   "again; copy the failed ones above from " OLD_DIR " by hand");
     } else {
         unlink(MIG_RETRY);
         if ((f = fopen(MIG_DONE, "w"))) {
