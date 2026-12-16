@@ -156,32 +156,44 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 
 /* ------------------------------------------------------------ config: /data/leonida-ee/settings.txt */
 #define CFG DIR_ "/settings.txt"
+/* the comment lines at the top of settings.txt (also put in place of VI-Patch's when its file is taken over) */
+static const char CFG_HEAD[] =
+    "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
+    "# every time GTA VI starts (the payload stays running until rest mode / power off).\n"
+    "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
+    "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
+    "# Use 60 FPS OR 40 FPS, not both.\n"
+    "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
+    "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
+    "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
+    "# Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
+    "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
+    "# Radio: music in /data/leonida-ee/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
+    "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
+    "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
+    "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
+    "# the network error, and the Store dot is hidden. For offline play only.\n"
+    "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
+    "# Weather fix: the season follows the story; weather locks scripts leave behind are released after a save or an in-game day.\n"
+    "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n"
+    "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n";
+/* features VI-Patch had and Leonida Enhanced dropped: their lines stay in settings.txt and are ignored */
+static const char *const DROPPED[] = { "No clothing", "Mandy replaces Lucia", "Vicky replaces Lucia", "Weather fix Classic",
+                                       "Uncensored", "Gore dead bodies", "Explosion dismemberment" };
+static int dropped_key(const char *k) {
+    for (size_t i = 0; i < sizeof DROPPED / sizeof DROPPED[0]; i++) if (!strcasecmp(k, DROPPED[i])) return 1;
+    return 0;
+}
 static int g_on[48];
+_Static_assert(sizeof GROUPS / sizeof GROUPS[0] <= 48, "g_on, seen and st hold 48 groups");
 static void load_config(int n) {
+    static int logged_dropped;
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
     FILE *f = fopen(CFG, "r");
     if (!f) {
         f = fopen(CFG, "w");
         if (f) {
-            fprintf(f, "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
-                       "# every time GTA VI starts (the payload stays running until rest mode / power off).\n"
-                       "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
-                       "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
-                       "# Use 60 FPS OR 40 FPS, not both.\n"
-                       "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
-                       "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
-                       "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
-                       "# Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
-                       "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
-                       "# Radio: music in /data/leonida-ee/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
-                       "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
-                       "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
-                       "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
-                       "# the network error, and the Store dot is hidden. For offline play only.\n"
-                       "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
-                       "# Weather fix: the season follows the story; weather locks scripts leave behind are released after a save or an in-game day.\n"
-                       "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n"
-                       "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n");
+            fputs(CFG_HEAD, f);
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -199,13 +211,15 @@ static void load_config(int n) {
         while (e >= k && (*e == ' ' || *e == '\t')) *e-- = 0;
         int i;
         if (!strcasecmp(k, "No Dynamic Gradient")) k = "No Dark Edges";   /* old name from 1.6 test builds */
-        if (!strcasecmp(k, "No clothing") || !strcasecmp(k, "Mandy replaces Lucia") || !strcasecmp(k, "Vicky replaces Lucia") ||
-            !strcasecmp(k, "Weather fix Classic") || !strcasecmp(k, "Uncensored") || !strcasecmp(k, "Gore dead bodies") ||
-            !strcasecmp(k, "Explosion dismemberment")) { lg("config: '%s' is not part of Leonida Enhanced: ignored", k); continue; }
+        if (dropped_key(k)) {                /* logged once per payload run, not at every game start */
+            if (!logged_dropped) lg("config: '%s' is not part of Leonida Enhanced: ignored", k);
+            continue;
+        }
         for (i = 0; i < n; i++) if (!strcasecmp(k, GROUPS[i].name)) { g_on[i] = atoi(eq + 1) != 0; seen[i] = 1; break; }
         if (i == n) lg("config: unknown patch '%s'", k);
     }
     fclose(f);
+    logged_dropped = 1;
     /* a newer payload has patches the file does not list yet: add them with their default */
     for (int i = 0; i < n; i++) {
         if (seen[i]) continue;
@@ -3428,18 +3442,62 @@ static uint64_t patch_game(pid_t pid, int n) {
 }
 
 /* ------------------------------------------------------------ first start after VI-Patch
-   Leonida Enhanced keeps its files in DIR_. On the first start (no settings.txt in DIR_ yet) with a VI-Patch folder
-   present, the settings files are copied over and the radio folder (music, can be GBs) is moved with one rename on the
-   same filesystem. The old folder is never deleted: its settings stay as they were, plus a note where they went. */
-#define OLD_DIR "/data/vi-patch"
+   Leonida Enhanced keeps its files in DIR_. While DIR_/migrated.txt does not exist and a VI-Patch folder with
+   vipatch.txt does, its settings files are copied over and the radio folder (music, can be GBs) is moved with one
+   rename on the same filesystem. A file that already exists in DIR_ is never overwritten. Each copy goes to a .tmp
+   name first and is renamed when complete. migrated.txt is written only when nothing failed, so a failed step is
+   tried again at the next start (the failed names wait in migrate-retry.txt; only those may replace a file in DIR_,
+   which then holds the defaults written after the failure). The old folder is never deleted: it gets a note that
+   says what was taken over and what is still only there. */
+#define OLD_DIR   "/data/vi-patch"
+#define MIG_DONE  DIR_ "/migrated.txt"
+#define MIG_RETRY DIR_ "/migrate-retry.txt"
 static int copy_file(const char *from, const char *to) {
-    FILE *a = fopen(from, "rb"), *b; char buf[4096]; size_t n; int r = 0;
-    if (!a) return -1;
-    if (!(b = fopen(to, "wb"))) { fclose(a); return -1; }
+    char tmp[160]; FILE *a, *b; char buf[4096]; size_t n; int r = 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
+    if (!(a = fopen(from, "rb"))) return -1;
+    if (!(b = fopen(tmp, "wb"))) { fclose(a); return -1; }
     while ((n = fread(buf, 1, sizeof buf, a)) > 0) if (fwrite(buf, 1, n, b) != n) { r = -1; break; }
     if (ferror(a)) r = -1;
     fclose(a);
     if (fclose(b)) r = -1;
+    if (!r && rename(tmp, to)) r = -1;
+    if (r) unlink(tmp);
+    return r;
+}
+/* vipatch.txt -> settings.txt: our comment lines in place of VI-Patch's leading ones, "Close game fix=0" (VI-Patch's
+   default, written into every 1.9.x file) turned on, and the dropped features that were on collected for the player */
+static int copy_settings(const char *from, const char *to, char *dropped, size_t dsz) {
+    char tmp[160], b[512]; FILE *a, *o; int r = 0, head = 1; size_t dn = 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
+    dropped[0] = 0;
+    if (!(a = fopen(from, "rb"))) return -1;
+    if (!(o = fopen(tmp, "wb"))) { fclose(a); return -1; }
+    if (fputs(CFG_HEAD, o) < 0) r = -1;
+    while (!r && fgets(b, sizeof b, a)) {
+        char *k = b; while (*k == ' ' || *k == '\t') k++;
+        if (head && (*k == '#' || *k == '\n' || *k == '\r' || !*k)) continue;   /* VI-Patch's header */
+        head = 0;
+        char *eq = strchr(k, '='), key[128];
+        if (*k != '#' && eq && (size_t)(eq - k) < sizeof key) {
+            size_t kl = (size_t)(eq - k); memcpy(key, k, kl); key[kl] = 0;
+            while (kl && (key[kl - 1] == ' ' || key[kl - 1] == '\t')) key[--kl] = 0;
+            if (!strcasecmp(key, "Close game fix") && atoi(eq + 1) == 0) {
+                strcpy(b, "Close game fix=1\n");
+                lg("  settings.txt: Close game fix turned on (VI-Patch wrote 0 as its default; it is on by default here)");
+            } else if (dropped_key(key) && atoi(eq + 1) != 0) {
+                dn += (size_t)snprintf(dropped + dn, dn < dsz ? dsz - dn : 0, "%s%s", dn ? ", " : "", key);
+                if (dn >= dsz) dn = dsz - 1;
+                lg("  settings.txt: '%s' was on; Leonida Enhanced does not have it", key);
+            }
+        }
+        if (fputs(b, o) < 0) r = -1;
+    }
+    if (ferror(a)) r = -1;
+    fclose(a);
+    if (fclose(o)) r = -1;
+    if (!r && rename(tmp, to)) r = -1;
+    if (r) unlink(tmp);
     return r;
 }
 static int dir_empty(const char *p) {
@@ -3449,44 +3507,97 @@ static int dir_empty(const char *p) {
     closedir(d);
     return empty;
 }
+static int in_list(const char *list, const char *name) {   /* list: names, one per line */
+    size_t nl = strlen(name);
+    for (const char *p = list; (p = strstr(p, name)); p += nl)
+        if ((p == list || p[-1] == '\n') && (p[nl] == '\n' || !p[nl])) return 1;
+    return 0;
+}
+static void list_add(char *s, size_t sz, const char *name) {
+    size_t o = strlen(s);
+    snprintf(s + o, o < sz ? sz - o : 0, "%s%s", o ? ", " : "", name);
+}
 static void migrate_from_vipatch(void) {
     static const char *FILES[] = { "vipatch.txt", "fov.txt", "freecam.txt", "gyro.txt", "gyrorows.txt", "fpfovrow.txt",
                                    "radiovol.txt", "colorfilter.txt", "store.txt", "fovrow.txt", "wxrow.init", "tdrow.init" };
     static const char OLD_STORE[] = "The Store needs a PSN connection and is not available offline.\n"
                                     "You can change this text in " OLD_DIR "/store.txt.\n";
-    struct stat st; char from[128], to[128], done[512] = ""; size_t o = 0; int n = 0, fail = 0;
-    if (!stat(CFG, &st) || stat(OLD_DIR "/vipatch.txt", &st)) return;        /* ours already, or nothing to take over */
-    lg("first start: taking over the settings of VI-Patch from " OLD_DIR);
+    enum { RADIO_NONE, RADIO_MOVED, RADIO_LEFT, RADIO_FAILED };
+    struct stat st; char from[128], to[128], retry[512] = "", failed[512] = "", copied[512] = "", kept[512] = "";
+    char dropped[256] = "", failed_nl[512] = ""; int fail = 0, radio = RADIO_NONE, again = 0; FILE *f;
+    if (!stat(MIG_DONE, &st) || stat(OLD_DIR "/vipatch.txt", &st)) return;   /* done before, or nothing to take over */
+    if ((f = fopen(MIG_RETRY, "r"))) { size_t n = fread(retry, 1, sizeof retry - 1, f); retry[n] = 0; fclose(f); again = 1; }
+    lg(again ? "taking over the settings of VI-Patch from " OLD_DIR ": trying the failed steps again"
+                : "first start: taking over the settings of VI-Patch from " OLD_DIR);
     for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
-        snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", i ? FILES[i] : "settings.txt");   /* vipatch.txt becomes settings.txt */
+        const char *name = i ? FILES[i] : "settings.txt";                     /* vipatch.txt becomes settings.txt */
+        snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", name);
         if (stat(from, &st)) continue;
-        if (copy_file(from, to)) { lg("  %s: copy FAILED", FILES[i]); fail++; continue; }
-        lg("  %s: copied to %s (%lld bytes)", FILES[i], to, (long long)st.st_size);
-        o += (size_t)snprintf(done + o, o < sizeof done ? sizeof done - o : 0, "%s%s", n ? ", " : "", FILES[i]); n++;
+        if (!stat(to, &st) && !in_list(retry, FILES[i])) {
+            lg("  %s: kept, %s is already there", FILES[i], to); list_add(kept, sizeof kept, name); continue;
+        }
+        if (i ? copy_file(from, to) : copy_settings(from, to, dropped, sizeof dropped)) {
+            lg("  %s: copy FAILED (tried again at the next start)", FILES[i]); fail++;
+            list_add(failed, sizeof failed, FILES[i]);
+            size_t o = strlen(failed_nl); snprintf(failed_nl + o, sizeof failed_nl - o, "%s\n", FILES[i]);
+            continue;
+        }
+        lg("  %s: copied to %s", FILES[i], to);
+        list_add(copied, sizeof copied, i ? FILES[i] : "vipatch.txt (as settings.txt)");
     }
     /* store.txt still holding VI-Patch's default text would tell the player to edit the old folder */
-    FILE *f = fopen(ST_FILE, "rb"); char cur[sizeof OLD_STORE + 1]; size_t len = 0;
+    f = fopen(ST_FILE, "rb"); char cur[sizeof OLD_STORE + 1]; size_t len = 0;
     if (f) { len = fread(cur, 1, sizeof cur, f); fclose(f); }
     if (len == sizeof OLD_STORE - 1 && !memcmp(cur, OLD_STORE, len) && (f = fopen(ST_FILE, "wb"))) {
         fputs(ST_DEFAULT, f); fclose(f); lg("  store.txt: VI-Patch's default text, replaced with ours (new path)");
     }
     if (!stat(OLD_DIR "/radio", &st) && S_ISDIR(st.st_mode)) {
         if (!stat(RADIO_DIR, &st) && dir_empty(RADIO_DIR)) rmdir(RADIO_DIR);
-        if (!stat(RADIO_DIR, &st)) lg("  radio/: " RADIO_DIR " already exists, " OLD_DIR "/radio left where it is");
-        else if (rename(OLD_DIR "/radio", RADIO_DIR)) { lg("  radio/: move FAILED, music stays in " OLD_DIR "/radio"); fail++; }
-        else lg("  radio/: moved to " RADIO_DIR);
+        if (!stat(RADIO_DIR, &st)) {
+            radio = RADIO_LEFT; lg("  radio/: " RADIO_DIR " already has files, so the music stays in " OLD_DIR "/radio");
+        } else if (rename(OLD_DIR "/radio", RADIO_DIR)) {
+            radio = RADIO_FAILED; fail++; lg("  radio/: move FAILED, the music stays in " OLD_DIR "/radio (tried again at the next start)");
+        } else { radio = RADIO_MOVED; lg("  radio/: moved to " RADIO_DIR); }
     }
-    if ((f = fopen(DIR_ "/migrated.txt", "w"))) {
-        fprintf(f, "Settings taken over from %s by Leonida Enhanced Edition %s: %s%s\n", OLD_DIR, VERSION, done,
-                fail ? " (some steps failed, see payload.log)" : "");
-        fclose(f);
+    if (fail) {
+        if ((f = fopen(MIG_RETRY, "w"))) { fputs(failed_nl, f); fclose(f); }
+    } else {
+        unlink(MIG_RETRY);
+        if ((f = fopen(MIG_DONE, "w"))) {
+            fprintf(f, "Settings taken over from %s by Leonida Enhanced Edition %s.\nCopied: %s\n", OLD_DIR, VERSION,
+                    copied[0] ? copied : "nothing");
+            if (kept[0]) fprintf(f, "Kept (already here, not overwritten): %s\n", kept);
+            fprintf(f, "Radio folder: %s\n", radio == RADIO_MOVED ? "moved here" : radio == RADIO_LEFT ?
+                    "not moved (" RADIO_DIR " already had files): the music is still in " OLD_DIR "/radio" : "none in " OLD_DIR);
+            fprintf(f, "This file stops the takeover from running again. Delete it to take over again (files already here are kept).\n");
+            fclose(f);
+        }
     }
+    /* the note in the old folder says what happened; it only says the folder can go when nothing is left only there */
     if ((f = fopen(OLD_DIR "/MOVED-TO-LEONIDA-EE.txt", "w"))) {
-        fprintf(f, "Leonida Enhanced Edition copied these settings to %s and moved the radio folder there.\n"
-                   "The files here are no longer read. They are kept as they were; delete the folder when you like.\n", DIR_);
+        fprintf(f, "Leonida Enhanced Edition %s took over the settings in this folder into %s.\n", VERSION, DIR_);
+        if (!fail && radio != RADIO_LEFT) {
+            fprintf(f, "%s"
+                       "The files here are no longer read and nothing here is needed any more: you can delete this folder.\n",
+                    radio == RADIO_MOVED ? "The radio folder (your music) was moved there.\n" : "");
+        } else {
+            fprintf(f, "Not everything went over:\n");
+            if (failed[0]) fprintf(f, "- These files could not be copied and are only here: %s. Leonida Enhanced tries "
+                                      "again at its next start.\n", failed);
+            if (radio == RADIO_FAILED) fprintf(f, "- Moving the radio folder failed: your music is still only in "
+                                                  OLD_DIR "/radio. Leonida Enhanced tries again at its next start.\n");
+            if (radio == RADIO_LEFT) fprintf(f, "- Your music is still in " OLD_DIR "/radio: " RADIO_DIR " already had "
+                                                "files, so it was not moved. Move your music there yourself.\n");
+            fprintf(f, "Do not delete this folder until everything listed above is in %s.\n", DIR_);
+        }
         fclose(f);
     }
-    notify("settings taken over from VI-Patch%s", fail ? " (some failed, see payload.log)" : "");
+    if (fail) notify("settings taken over from VI-Patch, but %d step%s failed (see payload.log). Tried again at the next "
+                     "start; keep " OLD_DIR " until then.", fail, fail == 1 ? "" : "s");
+    else if (radio == RADIO_LEFT) notify("settings taken over from VI-Patch. Your music stays in " OLD_DIR "/radio because "
+                                         RADIO_DIR " already had files: move it there yourself.");
+    else notify("settings taken over from VI-Patch");
+    if (dropped[0]) notify("not in Leonida Enhanced, so now off: %s", dropped);
 }
 
 int main(void) {
