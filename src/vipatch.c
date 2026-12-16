@@ -4,7 +4,7 @@
  * Patches: 60 FPS, First person (R3 + D-pad Right), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
  *
  * Send it BEFORE starting the game (needed for Skip intro logos). 1.6 stays running (until rest mode / power off):
- * at every GTA VI launch it reads vipatch.txt, checks the original 01.002.001 bytes of every line, writes each patch
+ * at every GTA VI launch it reads settings.txt, checks the original 01.002.001 bytes of every line, writes each patch
  * only if all its lines match (cave code first, the jump into it last) and reads it back. A patch already in place is
  * left alone; anything else is skipped and logged. Sending it again only shows "already running".
  * Log: /data/leonida-ee/payload.log
@@ -154,8 +154,8 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
     return 0;
 }
 
-/* ------------------------------------------------------------ config: /data/leonida-ee/vipatch.txt */
-#define CFG DIR_ "/vipatch.txt"
+/* ------------------------------------------------------------ config: /data/leonida-ee/settings.txt */
+#define CFG DIR_ "/settings.txt"
 static int g_on[48];
 static void load_config(int n) {
     for (int i = 0; i < n; i++) g_on[i] = GROUPS[i].def;
@@ -567,7 +567,7 @@ static int code_is(uint32_t rva, const char *hex) {       /* bytes at rva == hex
     return n <= 16 && !phys_rw(g_base + rva, cur, n, 0) && !memcmp(cur, want, n);
 }
 /* ---- LEONIDA tab ON/OFF rows (own rows, OWNTAB.md W3): value byte in our bss, the game never saves it.
-   First sight: the row shows the patch's current state (vipatch.txt). Then a change of the row switches the patch live,
+   First sight: the row shows the patch's current state (settings.txt). Then a change of the row switches the patch live,
    with live-safe writes: No Vignette = one byte per site (jne -> jno, same target), No Dark Edges = load addresses only. */
 struct vtog { uint32_t title_rva; const char *key; uint32_t val_rva; const struct pline *l; int n; const struct pline *alt; int altn; const char *name; int cfg; };
 static const struct vtog TOG[] = {
@@ -579,7 +579,7 @@ static const struct vtog TOG[] = {
     { OWNTOG_TITLE_8, "vip_no_bloom",       OWNTOG_VAL_8, gNB, 2, NULL, 0, "No Bloom", 0 },
     { OWNTOG_TITLE_17, "vip_no_cam_shake",  OWNTOG_VAL_17, gCS, 3, NULL, 0, "No Camera Shake", 0 },
     { OWNTOG_TITLE_11, "vip_gyro",         OWNTOG_VAL_11, gGY + 1, 5, NULL, 0, "Gyro aim", 0 },   /* code + site only (constants: gy_tick) */
-    { OWNTOG_TITLE_6, "vip_skip_logos",    OWNTOG_VAL_6, g5, 2, NULL, 0, "Skip intro logos", 1 },   /* start only: saved to vipatch.txt */
+    { OWNTOG_TITLE_6, "vip_skip_logos",    OWNTOG_VAL_6, g5, 2, NULL, 0, "Skip intro logos", 1 },   /* start only: saved to settings.txt */
 };
 #define NTOG (int)(sizeof TOG / sizeof TOG[0])
 static int g_tog_last[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
@@ -599,7 +599,7 @@ static int nocase_n(const char *a, const char *b, size_t n) {   /* no strncasecm
     for (size_t i = 0; i < n; i++) { char x = a[i], y = b[i]; if (x >= 'A' && x <= 'Z') x |= 0x20; if (y >= 'A' && y <= 'Z') y |= 0x20; if (x != y || !x) return 0; }
     return 1;
 }
-/* rewrite one "name=v" line of vipatch.txt (the payload's own file; other lines are copied as they are) */
+/* rewrite one "name=v" line of settings.txt (the payload's own file; other lines are copied as they are) */
 static int cfg_set(const char *name, int v) {
     static char in[16384], out[17000]; size_t n = 0, o = 0; int found = 0;
     FILE *f = fopen(CFG, "r");
@@ -634,20 +634,20 @@ static void tog_tick(void) {
     for (int i = 0; i < NTOG; i++) {
         const struct vtog *t = &TOG[i];
         if (!row_here(t->title_rva, joaat_l(t->key))) { g_tog_last[i] = -1; continue; }
-        if (t->cfg) {                                                          /* start-only patch: the row = vipatch.txt */
+        if (t->cfg) {                                                          /* start-only patch: the row = settings.txt */
             int gi = cfg_index(t->name); if (gi < 0) continue;
             uint8_t v = 0;
             if (g_tog_last[i] < 0) { v = (uint8_t)g_on[gi]; phys_rw(g_base + t->val_rva, &v, 1, 1); g_tog_last[i] = g_on[gi]; continue; }
             if (phys_rw(g_base + t->val_rva, &v, 1, 0) || (v != 0) == g_tog_last[i]) continue;
             g_tog_last[i] = v != 0; g_on[gi] = v != 0;
             int r = cfg_set(t->name, v != 0);
-            lg("%s row: %s from the next start%s", t->name, v ? "on" : "off", r ? " (vipatch.txt NOT written)" : "");
+            lg("%s row: %s from the next start%s", t->name, v ? "on" : "off", r ? " (settings.txt NOT written)" : "");
             if (!r) notify("%s %s (next start)", t->name, v ? "on" : "off");
             continue;
         }
         int st = lines_state(t->l, t->n), on = st == S_DONE;
         if (t->l == gL && st != S_DONE && lines_state(gL, 2) == S_ORIG) st = S_ORIG;          /* only the shared force line is in */
-        if (t->alt && lines_state(t->alt, t->altn) == S_DONE) on = 1;          /* vipatch.txt form of the patch */
+        if (t->alt && lines_state(t->alt, t->altn) == S_DONE) on = 1;          /* settings.txt form of the patch */
         uint8_t v = 0;
         if (g_tog_last[i] < 0) { v = (uint8_t)on; phys_rw(g_base + t->val_rva, &v, 1, 1); g_tog_last[i] = on; continue; }
         if (phys_rw(g_base + t->val_rva, &v, 1, 0)) continue;
@@ -662,12 +662,12 @@ static void tog_tick(void) {
         else if (t->l == gNB && st == S_DONE) r = lines_write(t->l, t->n, 0) | nb_force(0);
         else if (t->l == gL && st == S_DONE) r = lines_write(gL, 2, 0) | nb_force(0);
         else if (st == S_DONE) r = lines_write(t->l, t->n, 0);
-        else r = lines_write(t->alt, t->altn, 0);                             /* vipatch.txt form: back to the originals */
+        else r = lines_write(t->alt, t->altn, 0);                             /* settings.txt form: back to the originals */
         lg("%s row: %s%s", t->name, want ? "on" : "off", r ? " (FAILED: bytes not as expected)" : "");
         if (!r) {
             notify("%s %s", t->name, want ? "on" : "off");
             int gi = cfg_index(t->name);                                         /* keep it for the next start too */
-            if (gi >= 0 && g_on[gi] != want) { g_on[gi] = want; if (cfg_set(t->name, want)) lg("  vipatch.txt NOT written"); }
+            if (gi >= 0 && g_on[gi] != want) { g_on[gi] = want; if (cfg_set(t->name, want)) lg("  settings.txt NOT written"); }
         }
     }
 }
@@ -1241,11 +1241,11 @@ static void radio_txt_volume(int pct) {      /* volume= line of the player's rad
     }
     if ((f = fopen(RADIO_DIR "/radio.txt", "w"))) { fwrite(out, 1, o, f); fclose(f); }
 }
-/* Custom radio is off by default (user 2026-12-01): "Custom radio=1" in vipatch.txt turns on the patches, the Custom
+/* Custom radio is off by default (user 2026-12-01): "Custom radio=1" in settings.txt turns on the patches, the Custom
    station and the player together */
 static int radio_wanted(void) { int i = cfg_index("Custom radio"); return i >= 0 && g_on[i]; }
 static void player_start(void) {
-    if (!radio_wanted()) { lg("Radio: Custom radio is off (vipatch.txt Custom radio=0): player not started"); return; }
+    if (!radio_wanted()) { lg("Radio: Custom radio is off (settings.txt Custom radio=0): player not started"); return; }
     mkdir(RADIO_DIR, 0777);
     if (player_running()) { lg("Radio: player already running"); return; }
     if (!music_present()) { lg("Radio: no music in " RADIO_DIR " or USB:/radio, player not started"); return; }
@@ -3048,7 +3048,7 @@ static uint64_t patch_game(pid_t pid, int n) {
 }
 
 /* ------------------------------------------------------------ first start after VI-Patch
-   Leonida Enhanced keeps its files in DIR_. On the first start (no vipatch.txt in DIR_ yet) with a VI-Patch folder
+   Leonida Enhanced keeps its files in DIR_. On the first start (no settings.txt in DIR_ yet) with a VI-Patch folder
    present, the settings files are copied over and the radio folder (music, can be GBs) is moved with one rename on the
    same filesystem. The old folder is never deleted: its settings stay as they were, plus a note where they went. */
 #define OLD_DIR "/data/vi-patch"
@@ -3078,10 +3078,10 @@ static void migrate_from_vipatch(void) {
     if (!stat(CFG, &st) || stat(OLD_DIR "/vipatch.txt", &st)) return;        /* ours already, or nothing to take over */
     lg("first start: taking over the settings of VI-Patch from " OLD_DIR);
     for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
-        snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", FILES[i]);
+        snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", i ? FILES[i] : "settings.txt");   /* vipatch.txt becomes settings.txt */
         if (stat(from, &st)) continue;
         if (copy_file(from, to)) { lg("  %s: copy FAILED", FILES[i]); fail++; continue; }
-        lg("  %s: copied (%lld bytes)", FILES[i], (long long)st.st_size);
+        lg("  %s: copied to %s (%lld bytes)", FILES[i], to, (long long)st.st_size);
         o += (size_t)snprintf(done + o, o < sizeof done ? sizeof done - o : 0, "%s%s", n ? ", " : "", FILES[i]); n++;
     }
     /* store.txt still holding VI-Patch's default text would tell the player to edit the old folder */
@@ -3142,7 +3142,7 @@ int main(void) {
     for (;;) {
         if (pid < 0) {
             pid = wait_game();
-            load_config(ng);                 /* the game just started: read vipatch.txt again (edited while we waited) */
+            load_config(ng);                 /* the game just started: read settings.txt again (edited while we waited) */
             for (int i = 0; i < ng; i++) lg("now %s=%d", GROUPS[i].name, g_on[i]);
             player_restart();                /* rescan: music added / USB plugged in while we waited */
         }

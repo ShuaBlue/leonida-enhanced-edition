@@ -68,7 +68,7 @@ def src_files():
 
 
 def defaults_on(path):
-    """GROUPS names that are on by default (vipatch.txt), from patches.h."""
+    """GROUPS names that are on by default (settings.txt), from patches.h."""
     text = open(path, encoding="utf-8").read()
     return {name for name, on in re.findall(r'\{\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*[^,]+,\s*\w+\s*\}', text) if on == "1"}
 

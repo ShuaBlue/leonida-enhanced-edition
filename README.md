@@ -30,7 +30,7 @@ and patches the game again at every start. An update only takes effect after the
 
 The payload keeps its files in `/data/leonida-ee/`:
 
-- `vipatch.txt`: one line per patch, `name=1` on, `name=0` off. Read again every time GTA VI starts. Missing lines
+- `settings.txt`: one line per patch, `name=1` on, `name=0` off. Read again every time GTA VI starts. Missing lines
   are added with their default. Lines of features Leonida Enhanced does not have are left alone and ignored.
 - `fov.txt`, `freecam.txt`, `gyro.txt`, `colorfilter.txt`, `store.txt` and the row files: written by the payload,
   explained in their own comment lines.
@@ -38,14 +38,14 @@ The payload keeps its files in `/data/leonida-ee/`:
   `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive works too.
 - `payload.log`: this session's log, every line with the console time. `payload.log.1` is the session before.
 
-**Coming from VI-Patch:** on the first start, when `/data/leonida-ee/` has no `vipatch.txt` yet and
-`/data/vi-patch/` exists, the payload copies VI-Patch's settings files over and moves its `radio/` folder (one rename,
+**Coming from VI-Patch:** on the first start, when `/data/leonida-ee/` has no `settings.txt` yet and
+`/data/vi-patch/` exists, the payload copies VI-Patch's settings files over (`vipatch.txt` becomes `settings.txt`) and moves its `radio/` folder (one rename,
 nothing is copied twice). The log lists each step and a notification says it happened. `/data/vi-patch/` is never
 deleted; it gets a `MOVED-TO-LEONIDA-EE.txt` note and can be removed by hand afterwards.
 
 Most options can also be changed in the game: **Settings > LEONIDA** (needs "Unlock hidden settings", on by default).
 
-Default `vipatch.txt`:
+Default `settings.txt`:
 
 ```ini
 60 FPS=1
