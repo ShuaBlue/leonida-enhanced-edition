@@ -2642,6 +2642,32 @@ static void ri_keep_playable(void) {
         lg("Radio inject: Custom station +0x64C was %.3f (game's station controller): set to 1.0 rc %d, %u repairs so far", (double)v, r, repairs);
     }
 }
+/* Leave log, every 250 ms: the player's radio (radio +0xF68) went from Custom to another station in the same vehicle
+   (+0xF98) with the radio wheel closed (g_rw_cb, rc_pad) at both reads: something other than the player retuned it.
+   Names the new station and what the stay cave and the repairs saw, so a console test can tell a cause the stay cave
+   does not cover (a script or mission retune: kept count unchanged) from one it does. Getting out (+0xF68 = 0) and
+   wheel picks are not leaves. First 20 per game, then at most one line a minute. */
+static void ri_watch_leave(void) {
+    static uint64_t prev, prev_veh; static int prev_open; static uint32_t n; static int64_t logged;
+    uint64_t ro = 0, cur = 0, veh = 0;
+    if (!g_ri_st || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF98, &veh, 8)) return;
+    int open = g_rw_cb != 0;
+    if (prev == g_ri_st && cur && cur != g_ri_st && veh == prev_veh && !open && !prev_open) {
+        n++;
+        if (n <= 20 || now_ms() - logged > 60000) {
+            uint64_t as = 0; uint32_t h = 0, fl = 0, kept = 0; float v = -1.0f;
+            logged = now_ms();
+            if (!rc_rd(cur + 0x368, &as, 8) && as) rc_rd(as + 8, &h, 4);
+            as = 0;
+            if (!rc_rd(g_ri_st + 0x368, &as, 8) && as) rc_rd(as + 1, &fl, 4);
+            rc_rd(g_ri_st + ST_PLAYABLE, &v, 4);
+            if (g_ri_stay == 1) phys_rw(g_base + RI_STAY_CNT, &kept, 4, 0);
+            lg("Radio inject: the radio left Custom for station %08x, wheel closed (vehicle %llx, Custom +0x64C %.3f, flags %08x, "
+               "vehicles kept Custom %u times, %u leaves this game)", h, (unsigned long long)veh, (double)v, fl, kept, n);
+        }
+    }
+    prev = cur; prev_veh = veh; prev_open = open;
+}
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
     if (!g_ri) ri_install();
@@ -2659,6 +2685,7 @@ static int ri_tick(void) {
         lg("Radio inject: target = Custom (station %llx) sound id %u", (unsigned long long)g_ri_st, id);
     }
     ri_keep_playable();
+    ri_watch_leave();
     {   static int64_t next;
         if (now_ms() >= next) {
             next = now_ms() + 60000;
