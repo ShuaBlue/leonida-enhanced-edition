@@ -16,6 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Tag matches VERSION
+        run: |
+          v="$(sed -n 's/^#define VERSION *"\(.*\)"/\1/p' src/vipatch.c)"
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, but src/vipatch.c says VERSION $v"; exit 1; }
+
       - name: Build leonida-ee.elf
         run: bash build/build.sh
 
