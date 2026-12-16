@@ -2109,23 +2109,21 @@ static void lv_mute(uint64_t st) {
     rbm_sync();
     lg("Radio live label: hop station sound id %u plays our song", g_lv_mute);
 }
+/* unmute the hop station and clear the blank cave's hop word (its song line back); also when the station list is
+   rebuilt */
+static void lv_hop_clear(void) {
+    if (g_lv_mute != 0xFFFF) { rbm_set(g_lv_mute, 0); g_lv_mute = 0xFFFF; rbm_sync(); }
+    if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }
+}
 static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once when the player is on that station by choice */
-    if (g_lv_mute == 0xFFFF) {
-        if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }
-        return;
-    }
+    if (g_lv_mute == 0xFFFF) { lv_hop_clear(); return; }   /* only a hop word left whose write failed */
     int64_t now = now_ms();
     if (!g_lv_mute_end) g_lv_mute_end = now + 1500;
     uint64_t ro = 0, c = 0; uint16_t id = 0xFFFF;
     if (!rc_rd(g_base + 0xDCEC6C0u, &ro, 8) && ro && !rc_rd(ro + 0xF68, &c, 8) && c && !rc_rd(c + 8, &id, 2) && id == g_lv_mute) g_lv_mute_end = now;
     if (now < g_lv_mute_end) return;
-    rbm_set(g_lv_mute, 0); g_lv_mute = 0xFFFF; rbm_sync();
-    if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }   /* its song line back */
+    lv_hop_clear();
     lg("Radio live label: hop station back to its own music");
-}
-static void lv_hop_clear(void) {        /* station list rebuilt: unmute the hop station and clear the blank cave's hop word */
-    if (g_lv_mute != 0xFFFF) { rbm_set(g_lv_mute, 0); g_lv_mute = 0xFFFF; rbm_sync(); }
-    if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }
 }
 /* Live label (RADIO-INJECT.md sec. 8). Method from lowbit's viradio (PR #122, label.c label_refresh, reused with the
    user's permission): the wheel builds a station's label only on a selection change, which it queues as a script event
