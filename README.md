@@ -184,6 +184,9 @@ Leonida Enhanced Edition is VI-Patch's work carried on. Everyone below wrote or 
   and reviews.
 - **[Maksio2019](https://github.com/Maksio2019)**: PSSR auto exposure.
 - **[haki6661](https://github.com/haki6661)**: cave map rows for gta6-blinker and gta6-carnames.
+- **[ShuaBlue](https://github.com/ShuaBlue)**: Custom radio fixes: the Radio Volume row keeps quick presses, the
+  wheel names the station with one folder and with the radio off, cover art is asked for again when the wheel opens,
+  R2 / L2 and the live song name work in a passenger seat.
 - **[lowbit](https://github.com/lowbit)**: Custom radio's song name, skip, live broadcast, loudness and stereo, the
   Rain fix, Offline Store notice, Allow recording everywhere, and this continuation.
 - **[illusionyy / PS Patch System](https://github.com/illusionyy/ps-patch-system)** (Apache-2.0): the patch loader
@@ -194,6 +197,6 @@ Leonida Enhanced Edition is VI-Patch's work carried on. Everyone below wrote or 
 - **[gfgerard / Gyro4All](https://github.com/gfgerard/Gyro4All)** (MIT): the camera method behind gyro aim.
 - **[aydencharles / OnionHEN](https://github.com/aydencharles/onionHEN)** (GPL-3.0): the process and loader
   libraries the radio player is built on (`third_party/onionhen`).
-- **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis** (public domain): the
-  MP3, FLAC, WAV and OGG decoders.
+- **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis, stb_image** (public domain): the
+  MP3, FLAC, WAV and OGG decoders and the cover images.
 - bystritskiy: the idea for playlist covers.

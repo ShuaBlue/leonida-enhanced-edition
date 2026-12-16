@@ -19,4 +19,4 @@ committed them, and the two caves as committed. Our build mounts the checkout at
 the player (DT_RUNPATH and one `__FILE__` string), so the bytes differ from VI-Patch's while the code is the same.
 
 Decoders in `radio/third_party/`: dr_flac / dr_mp3 / dr_wav (public domain or MIT-0) and stb_vorbis (public domain
-or MIT).
+or MIT); playlist cover images (`cover.png`, `cover.jpg`) with stb_image (public domain or MIT).
