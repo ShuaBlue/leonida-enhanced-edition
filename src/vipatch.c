@@ -1765,6 +1765,7 @@ static int ri_unlock(uint64_t obj) {
    asset keeps our flags) while g_ri_st pointed at freed memory. Now: Custom's station gone from the list or no longer
    Custom's = set it up again (state 0, the 10 s wait for a stable list); hidden or locked = flags cleared at once. */
 static int64_t g_kl_logged; static uint32_t g_kl_fixes, g_kl_other_wheel;   /* per game */
+static void lv_hop_clear(void);
 static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
     static uint64_t list[256];
     if (!g_ri_st || !obj || !count || count > 256 || rc_rd(obj + 0x40, list, 8ull * count)) return;
@@ -1781,6 +1782,7 @@ static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
         lg("Radio inject: Custom's station %llx is gone from the station list (count %u, wheel %u): setting it up again"
            " (station word cleared rc %d, target sound id cleared rc %d)", (unsigned long long)g_ri_st, count, wheel, rb, rt);
         g_rc_state = 0; g_rc_stable = 0; g_ri_st = 0; g_ri_stay = 0;
+        lv_hop_clear();                  /* a live label hop's station was freed with the others */
         return;
     }
     if (rc_rd(as + 1, &fl, 4)) return;
@@ -2112,6 +2114,10 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
     rbm_set(g_lv_mute, 0); g_lv_mute = 0xFFFF; rbm_sync();
     if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }   /* its song line back */
     lg("Radio live label: hop station back to its own music");
+}
+static void lv_hop_clear(void) {        /* station list rebuilt: unmute the hop station and clear the blank cave's hop word */
+    if (g_lv_mute != 0xFFFF) { rbm_set(g_lv_mute, 0); g_lv_mute = 0xFFFF; rbm_sync(); }
+    if (g_lv_blankhop) { uint64_t z = 0; if (!phys_rw(g_base + RI_BLANK_HOP, &z, 8, 1)) g_lv_blankhop = 0; }
 }
 /* Live label (RADIO-INJECT.md sec. 8). Method from lowbit's viradio (PR #122, label.c label_refresh, reused with the
    user's permission): the wheel builds a station's label only on a selection change, which it queues as a script event
