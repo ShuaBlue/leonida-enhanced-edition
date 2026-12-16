@@ -1544,6 +1544,8 @@ static uint32_t g_pad_last;
 #define SCR_HEAPS     0xABC28B8u              /* the three script heap contexts */
 #define SCR_DELEGATE  0xA2AD150u              /* type descriptor of a script delegate */
 static uint32_t g_rw_cb;                      /* registration id of the radio wheel's callback while it is open; 0 = closed */
+static int g_rw_seen;                         /* the wheel was open at a poll since ri_watch_leave last looked */
+static int64_t g_rw_mm_since;                 /* Custom highlighted, radio tuned elsewhere: since when (0 = not now) */
 static int g_rw_note;                         /* log lines written this game: 1 = wheel found, 2 = another script's callback,
                                                  4 = Custom highlighted with the radio tuned elsewhere (passenger) */
 static uint32_t cb_function(uint32_t h) {     /* the script function a callback's handle runs; 0 = none / not read */
@@ -1583,11 +1585,21 @@ static int wheel_custom_entry(void);
 static int wheel_on_custom(int need_tuned) {   /* need_tuned: [radio+0xF68] must be Custom too (live label hop only) */
     uint8_t tf[2] = {0}, on = 0; uint64_t ro = 0, cur = 0, em = 0;
     if (!g_ri_st || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) || !(tf[0] & 0x04) || tf[1] || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro ||
-        !radio_wheel_open(ro)) { g_rw_entry = -1; g_rw_cb = 0; return 0; }
+        !radio_wheel_open(ro)) { g_rw_entry = -1; g_rw_cb = 0; g_rw_mm_since = 0; return 0; }
+    g_rw_seen = 1;
     int hl = wheel_custom_entry();            /* every poll while open: it follows the wheel's events */
     if (rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
-    if (!hl || on != 1 || !em) return 0;
-    if (cur != g_ri_st && !(g_rw_note & 4)) { g_rw_note |= 4; lg("Radio: wheel on Custom with the radio tuned to %llx (passenger seat?): R2 / L2 still skip", (unsigned long long)cur); }
+    if (!hl || on != 1 || !em) { g_rw_mm_since = 0; return 0; }
+    /* the passenger-seat note: only when the mismatch holds for 150 ms, so a driver scrolling past Custom (the wheel
+       retunes a moment after the highlight moves) does not use up the once-per-game line */
+    if (cur == g_ri_st) g_rw_mm_since = 0;
+    else if (!g_rw_mm_since) g_rw_mm_since = now_ms();
+    else if (now_ms() - g_rw_mm_since >= 150 && !(g_rw_note & 4)) {
+        uint64_t veh = 0; rc_rd(ro + 0xF98, &veh, 8);
+        g_rw_note |= 4;
+        lg("Radio: wheel on Custom with the radio tuned to %llx for 150 ms (vehicle %llx; passenger seat?): R2 / L2 still skip",
+           (unsigned long long)cur, (unsigned long long)veh);
+    }
     return !need_tuned || cur == g_ri_st;
 }
 /* folders in Custom (issues #131 / #149): state shared by rc_pad and the icon code below */
@@ -1744,9 +1756,9 @@ static int ri_unlock(uint64_t obj) {
    hidden field), and missed a real rebuild of the station objects (0x44D0EF0 frees them; the wheel stays 23 since the
    asset keeps our flags) while g_ri_st pointed at freed memory. Now: Custom's station gone from the list or no longer
    Custom's = set it up again (state 0, the 10 s wait for a stable list); hidden or locked = flags cleared at once. */
+static int64_t g_kl_logged; static uint32_t g_kl_fixes, g_kl_other_wheel;   /* per game */
 static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
     static uint64_t list[256];
-    static int64_t logged; static uint32_t fixes, other_wheel;
     if (!g_ri_st || !obj || !count || count > 256 || rc_rd(obj + 0x40, list, 8ull * count)) return;
     int found = 0;
     for (uint32_t i = 0; i < count && !found; i++) found = list[i] == g_ri_st;
@@ -1767,17 +1779,17 @@ static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
     if ((fl & 0x30) == 0x10 || (fl & 0xC) == 4) {
         uint32_t nfl = fl & ~RI_HIDDEN_LOCKED; uint8_t one = 1;
         int r = rc_wr(as + 1, &nfl, 4) | rc_wr(obj + 0x978, &one, 1);
-        fixes++;
-        if (now_ms() - logged > 60000) {
-            logged = now_ms();
+        g_kl_fixes++;
+        if (now_ms() - g_kl_logged > 60000) {
+            g_kl_logged = now_ms();
             lg("Radio inject: the game %s Custom (flags %08x -> %08x, wheel %u): back on the wheel rc %d, %u times so far",
-               (fl & 0xC) == 4 ? "locked" : "hid", fl, nfl, wheel, r, fixes);
+               (fl & 0xC) == 4 ? "locked" : "hid", fl, nfl, wheel, r, g_kl_fixes);
         }
         return;
     }
-    if (wheel != other_wheel) {               /* another station locked or hidden by the game: Custom is fine */
-        if (other_wheel) lg("Radio inject: the wheel has %u stations now (was %u), Custom is on it", wheel, other_wheel);
-        other_wheel = wheel;
+    if (wheel != g_kl_other_wheel) {          /* another station locked or hidden by the game: Custom is fine */
+        if (g_kl_other_wheel) lg("Radio inject: the wheel has %u stations now (was %u), Custom is on it", wheel, g_kl_other_wheel);
+        g_kl_other_wheel = wheel;
     }
 }
 static int ri_state_write(void) {             /* fields the payload owns; ring / positions stay */
@@ -2778,16 +2790,17 @@ static void ri_keep_playable(void) {
    Names the new station and what the stay cave and the repairs saw, so a console test can tell a cause the stay cave
    does not cover (a script or mission retune: kept count unchanged) from one it does. Getting out (+0xF68 = 0) and
    wheel picks are not leaves. First 20 per game, then at most one line a minute. */
+static uint64_t g_lw_prev, g_lw_prev_veh; static int g_lw_prev_open; static uint32_t g_lw_n; static int64_t g_lw_logged;   /* per game */
 static void ri_watch_leave(void) {
-    static uint64_t prev, prev_veh; static int prev_open; static uint32_t n; static int64_t logged;
     uint64_t ro = 0, cur = 0, veh = 0;
     if (!g_ri_st || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF98, &veh, 8)) return;
-    int open = g_rw_cb != 0;
-    if (prev == g_ri_st && cur && cur != g_ri_st && veh == prev_veh && !open && !prev_open) {
-        n++;
-        if (n <= 20 || now_ms() - logged > 60000) {
+    int open = g_rw_cb != 0 || g_rw_seen;     /* g_rw_seen: open at any 50 ms poll since the last read (a quick flick) */
+    g_rw_seen = 0;
+    if (g_lw_prev == g_ri_st && cur && cur != g_ri_st && veh == g_lw_prev_veh && !open && !g_lw_prev_open) {
+        uint32_t n = ++g_lw_n;
+        if (n <= 20 || now_ms() - g_lw_logged > 60000) {
             uint64_t as = 0; uint32_t h = 0, fl = 0, kept = 0; float v = -1.0f;
-            logged = now_ms();
+            g_lw_logged = now_ms();
             if (!rc_rd(cur + 0x368, &as, 8) && as) rc_rd(as + 8, &h, 4);
             as = 0;
             if (!rc_rd(g_ri_st + 0x368, &as, 8) && as) rc_rd(as + 1, &fl, 4);
@@ -2797,7 +2810,7 @@ static void ri_watch_leave(void) {
                "vehicles kept Custom %u times, %u leaves this game)", h, (unsigned long long)veh, (double)v, fl, kept, n);
         }
     }
-    prev = cur; prev_veh = veh; prev_open = open;
+    g_lw_prev = cur; g_lw_prev_veh = veh; g_lw_prev_open = open;
 }
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
@@ -3340,7 +3353,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
     g_ic_wait = 0; g_ic_retries = 0;
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
