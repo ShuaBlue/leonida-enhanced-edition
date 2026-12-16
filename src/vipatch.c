@@ -1481,8 +1481,10 @@ static uint32_t g_pad_last;
    lowbit's viradio (PR #122, live-checked there): pad held R2 0x2, L2 0x1. Radio wheel open (issue #139, by lowbit, PR #174:
    the weapon wheel and slow-motion abilities set the same slow time bit 0x04 of 0xADB71AC, so R2 / L2 / L3 acted there
    too): bit 0x04 AND the radio wheel's own station callback is registered on the radio (radio_wheel_open, below). Custom
-   highlighted: the wheel's newest entry is Custom's (wheel_custom_entry, below); and the radio is tuned to it:
-   [radio+0xF68] == Custom, radio on (+0x1008 == 1) with a playing emitter (+0xF90), game not paused (0xADB71AD == 0).
+   highlighted: the wheel's newest entry is Custom's (wheel_custom_entry, below); radio on (+0x1008 == 1) with a playing
+   emitter (+0xF90), game not paused (0xADB71AD == 0). Not asked here: that the radio is tuned to Custom ([radio+0xF68]):
+   in a passenger seat that pointer is not Custom while Custom is highlighted and plays (#277, ShuaBlue's console
+   trace), so R2 / L2 did nothing there. Only the live label's station hop (live_label=1) still asks for it.
    Press edge only; R2 / L2 (gas / brake in cars) do nothing outside that. Game-audio Custom only. */
 #define RVA_TIMEFLAGS 0xADB71ACu
 /* Radio wheel open (lowbit, PR #174, console 2026-12-04). Scripts register station callbacks on the radio with native
@@ -1501,7 +1503,8 @@ static uint32_t g_pad_last;
 #define SCR_HEAPS     0xABC28B8u              /* the three script heap contexts */
 #define SCR_DELEGATE  0xA2AD150u              /* type descriptor of a script delegate */
 static uint32_t g_rw_cb;                      /* registration id of the radio wheel's callback while it is open; 0 = closed */
-static int g_rw_note;                         /* log lines written this game: 1 = wheel found, 2 = another script's callback */
+static int g_rw_note;                         /* log lines written this game: 1 = wheel found, 2 = another script's callback,
+                                                 4 = Custom highlighted with the radio tuned elsewhere (passenger) */
 static uint32_t cb_function(uint32_t h) {     /* the script function a callback's handle runs; 0 = none / not read */
     uint64_t ctx[3] = {0}, slot = 0, d[4] = {0}; uint32_t heap = 0, idx = (h >> 4) & 0xFFFF;
     struct { uint64_t base; uint32_t cap, stride; } t = {0};
@@ -1536,13 +1539,15 @@ static int radio_wheel_open(uint64_t ro) {
 static uint64_t g_ri_st;                      /* the unlocked Custom station (radio inject, set in ri_unlock) */
 static int g_rw_entry = -1;                   /* the radio wheel's highlighted entry; -1 = wheel closed / not known yet */
 static int wheel_custom_entry(void);
-static int wheel_on_custom(void) {
+static int wheel_on_custom(int need_tuned) {   /* need_tuned: [radio+0xF68] must be Custom too (live label hop only) */
     uint8_t tf[2] = {0}, on = 0; uint64_t ro = 0, cur = 0, em = 0;
     if (!g_ri_st || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) || !(tf[0] & 0x04) || tf[1] || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro ||
         !radio_wheel_open(ro)) { g_rw_entry = -1; g_rw_cb = 0; return 0; }
     int hl = wheel_custom_entry();            /* every poll while open: it follows the wheel's events */
     if (rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
-    return hl && cur == g_ri_st && on == 1 && em;
+    if (!hl || on != 1 || !em) return 0;
+    if (cur != g_ri_st && !(g_rw_note & 4)) { g_rw_note |= 4; lg("Radio: wheel on Custom with the radio tuned to %llx (passenger seat?): R2 / L2 still skip", (unsigned long long)cur); }
+    return !need_tuned || cur == g_ri_st;
 }
 /* folders in Custom (issues #131 / #149): state shared by rc_pad and the icon code below */
 #define FIC_MAX 16
@@ -1562,7 +1567,7 @@ static void rc_pad(void) {
     if (rc_rd(g_base + PAD0_HELD, &h, 4)) return;
     static int64_t wheel_seen;
     int64_t now = now_ms();
-    int open = wheel_on_custom();             /* the radio wheel itself, not the weapon wheel (#174) */
+    int open = wheel_on_custom(0);            /* the radio wheel itself, not the weapon wheel (#174) */
     if (open) wheel_seen = now;
     int in_wheel = wheel_seen && now - wheel_seen <= 300;
     /* L3 with the wheel open on Custom = next folder, wrapping round (folders in Custom, issues #131 / #149). User
@@ -1849,6 +1854,7 @@ static void ri_stay(void) {
 #define RI_LBL_B   0xE7C6E80u
 #define RI_LBL_N   0x80u
 #define RI_LBL_OBJ 0x80616726D10ull
+static int lv_first_title(void);
 static uint64_t g_lbl_obj, g_lbl_orig; static char g_lbl_last[RI_LBL_N]; static int g_lbl_pre, g_lbl_on;
 static int g_lv_req; static int64_t g_lv_req_t; static char g_lv_prev[RI_LBL_N];   /* live label: the text changed (lv_tick) */
 /* The game rebuilds its text now and then (console 2026-12-07: the captured object's memory held other data after some
@@ -1972,8 +1978,10 @@ static void ri_label(void) {
                                                           new song, not the previous one (flicker, console 2026-12-03) */
     lg("Radio inject: wheel label \"%s\"", t);
     /* live label v3: only a new SONG starts a hop (both texts carry a song); station <-> station + song (the radio
-       switching off/on while the player scrolls the wheel) never does (console 2026-12-03: hops during scrolling) */
-    if (g_lv_prev[0] && strcmp(t, g_lv_prev) && strstr(t, "~n~") && strstr(g_lv_prev, "~n~")) { g_lv_req = 1; g_lv_req_t = now_ms(); }   /* both carry a song */
+       switching off/on while the player scrolls the wheel) never does (console 2026-12-03: hops during scrolling).
+       Mode 2 (no hop) also refreshes for station -> station + song, else the first song after tuning in or switching
+       the radio on showed only once the wheel was opened again (#277) */
+    if (g_lv_prev[0] && strcmp(t, g_lv_prev) && strstr(t, "~n~") && (strstr(g_lv_prev, "~n~") || lv_first_title())) { g_lv_req = 1; g_lv_req_t = now_ms(); }
     snprintf(g_lv_prev, sizeof g_lv_prev, "%s", t);
 }
 /* Station bitmap (own block RI_BM, ri.c v2): every station sound id marked here gets our music in the inject cave, besides
@@ -2057,6 +2065,11 @@ static struct {
     uint32_t pad_last, q_head, q_cap, head0, idx, other;
     uint64_t entry, ring, neighbour, list; char done_for[RI_LBL_N];   /* list = the wheel's own value, copied */
 } g_lv;
+static int lv_first_title(void) {             /* station -> station + song: refresh in mode 2 only, even for the song shown last */
+    if (g_lv_cfg != 2) return 0;
+    g_lv.done_for[0] = 0;
+    return 1;
+}
 static void lv_reset(void) { memset(&g_lv, 0, sizeof g_lv); g_lv_cfg = -1; g_lv_off = 0; g_lv_req = 0; g_lv_prev[0] = 0; }
 static int lv_cfg(void) {
     if (g_lv_cfg >= 0) return g_lv_cfg;
@@ -2159,7 +2172,13 @@ static void lv_fail(const char *why) {
     g_lv.stage = 0;
     if (++g_lv.fails >= 2 && !g_lv_off) { g_lv_off = 1; lg("Radio live label: off for this game (2 failures)"); }
 }
-static void lv_to_verify(int64_t now, const char *why) { if (why) lg("Radio live label: %s", why); g_lv.stage = 3; g_lv.t = now; }
+static void lv_to_verify(int64_t now, const char *why) {
+    if (why) lg("Radio live label: %s", why);
+    /* mode 2 sent a focus event for Custom itself: no hop to check or heal, and in a passenger seat the radio's station
+       pointer is not Custom, so the check would "heal" a selection that is right and then turn the label off (#277) */
+    if (g_lv.idx == g_lv.other) { g_lv.stage = 0; return; }
+    g_lv.stage = 3; g_lv.t = now;
+}
 /* every 50 ms (game loop), Custom by radio inject only */
 static void lv_tick(void) {
     if (!g_game || g_rc_state != 2 || g_ri != 1 || !g_ri_st) { g_lv_req = 0; g_lv.stage = 0; return; }
@@ -2167,7 +2186,7 @@ static void lv_tick(void) {
     if (!g_lv.stage) lv_unmute_tick();
     if (g_lv_off || !lv_cfg()) { g_lv_req = 0; g_lv.stage = 0; return; }
     int64_t now = now_ms();
-    int open = wheel_on_custom(), idle = lv_input_idle(now);
+    int open = wheel_on_custom(lv_cfg() == 1), idle = lv_input_idle(now);   /* mode 2 sends no hop: the highlight is enough (#277) */
     if (!open) g_lv.open_t = now;
     lv_q q; uint64_t e = lv_queue(&q);
     {   /* guard (2026-12-04): empty queue with head != tail = broken by an old push (ours before this fix, or an earlier
