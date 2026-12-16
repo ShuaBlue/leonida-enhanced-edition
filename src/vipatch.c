@@ -1751,6 +1751,44 @@ static void ri_song(void) {
     g_ri_blank = 1;
     lg("Radio inject: no song line under Custom (site 0x%x -> 0x%x, station %llx)", NOTRACK_SITE, RI_BLANK, (unsigned long long)g_ri_st);
 }
+/* Custom stays on the vehicle radio (issues #253, #207; ShuaBlue on #250). The vehicle radio update 0xE422C0 asks the
+   emitter every frame while it plays whether it must leave its station: vehicle emitter vtable slot 0x20 (RVA
+   0xA350FC0) = 0x1715B40, true when the station is locked, hidden (player's vehicle) or its +0x64C is 0.0, and the car
+   then retunes to wheel entry 0 in the same frame. The game zeroes Custom's +0x64C whenever the hidden station's own
+   controller stops (ri_keep_playable), so a repair after the fact always came too late: 16 repairs in one session and
+   a plane mission that kept switching away even with 50 ms polling. Cave RI_STAY (asm/ri_stay.asm) takes the slot,
+   calls the original and turns its "leave" into "stay" for Custom's station (RI_BLANK_ST, kept by ri_song), counting
+   each one at RI_STAY_CNT. Every other station gets the original answer. One 8-byte vtable write, refused when the
+   slot holds anything else (other game build). */
+#define RI_STAY      0xE802480u
+#define RI_STAY_CNT  0xE8024B8u
+#define RI_STAY_SLOT 0xA350FC0u
+#define RI_STAY_ORIG 0x1715B40u
+static const uint8_t RI_STAY_CODE[50] = { 0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xf3, 0xe8, 0xb2, 0x36, 0xf1, 0xf2, 0x84,
+                                          0xc0, 0x74, 0x19, 0x48, 0x8b, 0x0d, 0xdf, 0x49, 0xfc, 0xff, 0x48, 0x85, 0xc9, 0x74, 0x0d,
+                                          0x48, 0x39, 0xcb, 0x75, 0x08, 0xff, 0x05, 0x0f, 0x00, 0x00, 0x00, 0x31, 0xc0, 0x48, 0x83,
+                                          0xc4, 0x08, 0x5b, 0x5d, 0xc3 };
+static int g_ri_stay;                         /* 0 not yet, 1 in, -1 off (this game) */
+static void ri_stay(void) {
+    if (g_ri_stay || !g_ri_st) return;
+    g_ri_stay = -1;
+    uint64_t slot = 0, cave_va = g_base + RI_STAY;
+    uint8_t c[sizeof RI_STAY_CODE];
+    if (phys_rw(g_base + RI_STAY_SLOT, &slot, 8, 0) || (slot != g_base + RI_STAY_ORIG && slot != cave_va)) {
+        lg("Radio inject: vehicle radio slot reads %llx (want %llx): other game build, Custom can still drop out",
+           (unsigned long long)slot, (unsigned long long)(g_base + RI_STAY_ORIG)); return;
+    }
+    if (phys_rw(g_base + RI_STAY, c, sizeof c, 0)) return;
+    if (memcmp(c, RI_STAY_CODE, sizeof c)) {
+        for (size_t i = 0; i < sizeof c; i++) if (c[i]) { lg("Radio inject: stay cave area 0x%x not free: Custom can still drop out", RI_STAY); return; }
+        if (phys_rw(g_base + RI_STAY, (void *)RI_STAY_CODE, sizeof c, 1) || phys_rw(g_base + RI_STAY, c, sizeof c, 0) ||
+            memcmp(c, RI_STAY_CODE, sizeof c)) { lg("Radio inject: stay cave write failed"); return; }
+    }
+    if (slot != cave_va && (phys_rw(g_base + RI_STAY_SLOT, &cave_va, 8, 1) || phys_rw(g_base + RI_STAY_SLOT, &slot, 8, 0) ||
+                            slot != cave_va)) { lg("Radio inject: vehicle radio slot write failed"); return; }
+    g_ri_stay = 1;
+    lg("Radio inject: vehicles keep Custom (slot 0x%x -> 0x%x)", RI_STAY_SLOT, RI_STAY);
+}
 /* Song in the wheel label (idea and method from lowbit's viradio, PR #122, adapted to the game-audio Custom radio):
    Custom's name on the wheel is the game text object of key 0xFD094486 ({vtable VA 0xA7B7D20, char*}, captured by
    rc_cap_install / rc_cap_poll at CAP_RES). Its string pointer goes to one of two buffers of ours in free bss, used in
@@ -2545,7 +2583,10 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
    its value, stop 0x3BB4F50 writes 0.0, both through 0x3BB4EB0); the hidden station Custom reuses has one, and after
    it stops the station stays at 0.0 for the rest of the game (console 2026-12-10, after rest cycles: Custom 0.0, the
    other 140 stations 1.0; the wheel pick flipped back to station 13 in under a second, Custom stayed off air and the
-   player's live broadcast skipped through the songs). Custom is our station: keep it playable. */
+   player's live broadcast skipped through the songs). Custom is our station: keep it playable. Since the stay cave
+   (ri_stay) the car no longer leaves at 0.0, so this repair only keeps Custom's value at the 1.0 every other station
+   has (E422C0 also hands it to the emitter's sound as variable 0xA6F24C99); its count says how often the game's
+   controller stopped. */
 #define ST_PLAYABLE 0x64Cu
 static void ri_keep_playable(void) {
     static const float one = 1.0f;
@@ -2568,6 +2609,7 @@ static int ri_tick(void) {
     uint32_t ver = 0;
     if (!phys_rw(g_base + RI_ST + 0x2C, &ver, 4, 0) && ver != RI_MAGIC) { lg("Radio inject: state was cleared: written again"); ri_state_write(); }
     ri_song();
+    ri_stay();
     ri_label();
     ri_icon();
     ip_tick();
@@ -2581,9 +2623,10 @@ static int ri_tick(void) {
         if (now_ms() >= next) {
             next = now_ms() + 60000;
             uint32_t c[7] = {0}; uint64_t ring = 0; phys_rw(g_base + RI_ST + 0x30, c, 28, 0); phys_rw(g_base + RI_ST + 8, &ring, 8, 0);
-            uint32_t pos[2] = {0}; phys_rw(g_base + RI_ST + 0x10, pos, 8, 0);
-            lg("Radio inject: ring %llx w %u r %u target %u calls %u hits %u under %u allocs %u blocks %u", (unsigned long long)ring,
-               pos[0], pos[1], g_ri_target, c[0], c[1], c[2], c[3], c[6]);
+            uint32_t pos[2] = {0}, kept = 0; phys_rw(g_base + RI_ST + 0x10, pos, 8, 0);
+            if (g_ri_stay == 1) phys_rw(g_base + RI_STAY_CNT, &kept, 4, 0);
+            lg("Radio inject: ring %llx w %u r %u target %u calls %u hits %u under %u allocs %u blocks %u, vehicles kept Custom %u times",
+               (unsigned long long)ring, pos[0], pos[1], g_ri_target, c[0], c[1], c[2], c[3], c[6], kept);
         }
     }
     return 1;
@@ -3074,7 +3117,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset();
