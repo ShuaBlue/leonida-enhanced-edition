@@ -3572,8 +3572,10 @@ static uint64_t patch_game(pid_t pid, int n) {
    rename on the same filesystem. A file that already exists in DIR_ is never overwritten. Each copy goes to a .tmp
    name first and is renamed when complete. migrated.txt is written only when nothing failed, so a failed step is
    tried again at the next start (the failed names wait in migrate-retry.txt; only those may replace a file in DIR_,
-   which then holds the defaults written after the failure). The old folder is never deleted: it gets a note that
-   says what was taken over and what is still only there. */
+   which then holds the defaults written after the failure). migrate-retry.txt also lists, as "kept <name>", the files
+   that run kept because DIR_ already had them, and "radio moved" when it moved the music, so a retry run can tell those
+   from what it copied or moved. The old folder is never deleted: it gets a note that says what was taken over and what
+   is still only there. */
 #define OLD_DIR   "/data/vi-patch"
 #define MIG_DONE  DIR_ "/migrated.txt"
 #define MIG_RETRY DIR_ "/migrate-retry.txt"
@@ -3648,8 +3650,9 @@ static void migrate_from_vipatch(void) {
     static const char OLD_STORE[] = "The Store needs a PSN connection and is not available offline.\n"
                                     "You can change this text in " OLD_DIR "/store.txt.\n";
     enum { RADIO_NONE, RADIO_MOVED, RADIO_LEFT, RADIO_FAILED };
-    struct stat st; char from[128], to[128], retry[512] = "", failed[512] = "", copied[512] = "", kept[512] = "";
-    char dropped[256] = "", failed_nl[512] = ""; int fail = 0, radio = RADIO_NONE, again = 0; FILE *f;
+    struct stat st; char from[128], to[128], retry[1024] = "", failed[512] = "", copied[512] = "", kept[512] = "";
+    char earlier[512] = "", dropped[256] = "", failed_nl[512] = "", kept_nl[512] = "", kname[48];
+    int fail = 0, radio = RADIO_NONE, again = 0, radio_earlier = 0; FILE *f;
     if (!stat(MIG_DONE, &st) || stat(OLD_DIR "/vipatch.txt", &st)) return;   /* done before, or nothing to take over */
     if ((f = fopen(MIG_RETRY, "r"))) { size_t n = fread(retry, 1, sizeof retry - 1, f); retry[n] = 0; fclose(f); again = 1; }
     lg(again ? "taking over the settings of VI-Patch from " OLD_DIR ": trying the failed steps again"
@@ -3659,8 +3662,15 @@ static void migrate_from_vipatch(void) {
         snprintf(from, sizeof from, OLD_DIR "/%s", FILES[i]); snprintf(to, sizeof to, DIR_ "/%s", name);
         if (stat(from, &st)) continue;
         if (!stat(to, &st) && !in_list(retry, FILES[i])) {
+            snprintf(kname, sizeof kname, "kept %s", FILES[i]);
+            if (again && !in_list(retry, kname)) {             /* the earlier run copied it */
+                lg("  %s: copied at an earlier start", FILES[i]);
+                list_add(earlier, sizeof earlier, i ? FILES[i] : "vipatch.txt (as settings.txt)"); continue;
+            }
             lg("  %s: kept, %s is already there", FILES[i], to);
-            list_add(kept, sizeof kept, i ? FILES[i] : "vipatch.txt (as settings.txt)"); continue;
+            list_add(kept, sizeof kept, i ? FILES[i] : "vipatch.txt (as settings.txt)");
+            size_t o = strlen(kept_nl); snprintf(kept_nl + o, sizeof kept_nl - o, "%s\n", kname);
+            continue;
         }
         if (i ? copy_file(from, to) : copy_settings(from, to, dropped, sizeof dropped)) {
             lg("  %s: copy FAILED (tried again at the next start)", FILES[i]); fail++;
@@ -3684,10 +3694,11 @@ static void migrate_from_vipatch(void) {
         } else if (rename(OLD_DIR "/radio", RADIO_DIR)) {
             radio = RADIO_FAILED; fail++; lg("  radio/: move FAILED, the music stays in " OLD_DIR "/radio (tried again at the next start)");
         } else { radio = RADIO_MOVED; lg("  radio/: moved to " RADIO_DIR); }
-    }
+    } else if (again && in_list(retry, "radio moved")) { radio_earlier = 1; lg("  radio/: moved at an earlier start"); }
     if (fail) {
         int wr = -1;
-        if ((f = fopen(MIG_RETRY, "w"))) { wr = fputs(failed_nl, f) < 0 ? -1 : 0; if (fclose(f)) wr = -1; }
+        if ((f = fopen(MIG_RETRY, "w"))) { wr = fputs(failed_nl, f) < 0 || fputs(kept_nl, f) < 0 ||
+                                               ((radio == RADIO_MOVED || radio_earlier) && fputs("radio moved\n", f) < 0) ? -1 : 0; if (fclose(f)) wr = -1; }
         if (wr) lg("  " MIG_RETRY ": write FAILED: the next start keeps the files written since and does not copy them "
                    "again; copy the failed ones above from " OLD_DIR " by hand");
     } else {
@@ -3695,8 +3706,9 @@ static void migrate_from_vipatch(void) {
         if ((f = fopen(MIG_DONE, "w"))) {
             fprintf(f, "Settings taken over from %s by Leonida Enhanced Edition %s.\nCopied: %s\n", OLD_DIR, VERSION,
                     copied[0] ? copied : "nothing");
+            if (earlier[0]) fprintf(f, "Copied at an earlier start: %s\n", earlier);
             if (kept[0]) fprintf(f, "Kept (already here, not overwritten): %s\n", kept);
-            fprintf(f, "Radio folder: %s\n", radio == RADIO_MOVED ? "moved here" : radio == RADIO_LEFT ?
+            fprintf(f, "Radio folder: %s\n", radio == RADIO_MOVED ? "moved here" : radio_earlier ? "moved here at an earlier start" : radio == RADIO_LEFT ?
                     "not moved (" RADIO_DIR " already had files): the music is still in " OLD_DIR "/radio" : "none in " OLD_DIR);
             fprintf(f, "This file stops the takeover from running again. Delete it to take over again (files already here are kept).\n");
             fclose(f);
@@ -3709,11 +3721,11 @@ static void migrate_from_vipatch(void) {
             fprintf(f, "%s"
                        "These files were not copied because Leonida Enhanced already had its own: %s. Their VI-Patch versions "
                        "are only here and are no longer read. Delete this folder once you do not need them.\n",
-                    radio == RADIO_MOVED ? "The radio folder (your music) was moved there.\n" : "", kept);
+                    radio == RADIO_MOVED || radio_earlier ? "The radio folder (your music) was moved there.\n" : "", kept);
         } else if (!fail && radio != RADIO_LEFT) {
             fprintf(f, "%s"
                        "The files here are no longer read and nothing here is needed any more: you can delete this folder.\n",
-                    radio == RADIO_MOVED ? "The radio folder (your music) was moved there.\n" : "");
+                    radio == RADIO_MOVED || radio_earlier ? "The radio folder (your music) was moved there.\n" : "");
         } else {
             fprintf(f, "Not everything went over:\n");
             if (failed[0]) fprintf(f, "- These files could not be copied and are only here: %s. Leonida Enhanced tries "
@@ -3722,7 +3734,10 @@ static void migrate_from_vipatch(void) {
                                                   OLD_DIR "/radio. Leonida Enhanced tries again at its next start.\n");
             if (radio == RADIO_LEFT) fprintf(f, "- Your music is still in " OLD_DIR "/radio: " RADIO_DIR " already had "
                                                 "files, so it was not moved. Move your music there yourself.\n");
-            fprintf(f, "Do not delete this folder until everything listed above is in %s.\n", DIR_);
+            if (kept[0]) fprintf(f, "- These files were not copied because Leonida Enhanced already had its own: %s. Their "
+                                    "VI-Patch versions are only here and are no longer read.\n", kept);
+            fprintf(f, "Do not delete this folder until everything listed above is in %s%s.\n", DIR_,
+                    kept[0] ? " or, for the files Leonida Enhanced already had, until you do not need their VI-Patch versions" : "");
         }
         fclose(f);
     }
