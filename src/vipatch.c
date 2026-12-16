@@ -1373,8 +1373,10 @@ static const char CAP_HEX[] = "81fe864409fd7405e9739576fa4883ec08e8900000004883c
 static const uint8_t CAP_SITE_PAY[8] = { 0xe9, 0x3b, 0x05, 0x00, 0x07, 0x90, 0x90, 0x90 };   /* payload names jump */
 static const uint8_t CAP_SITE_NEW[8] = { 0xe9, 0xbb, 0x6f, 0x89, 0x0c, 0x90, 0x90, 0x90 };   /* site -> CAP_CAVE */
 static int g_rc_cap;                          /* 0 off, 1 waiting for the wheel, 2 done */
+static int rc_cap_reuse(void);
 static void rc_cap_install(void) {
     uint8_t site[8], cave[179], cur[179];
+    if (rc_cap_reuse()) return;
     hexb(CAP_HEX, cave, sizeof cave);
     if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio: names site is not the payload names jump: name capture skipped"); return; }
     if (phys_rw(g_base + CAP_CAVE, cur, sizeof cur, 0)) { lg("Radio: capture cave area unreadable: name capture skipped"); return; }
@@ -1546,7 +1548,9 @@ static int wheel_on_custom(void) {
 #define FIC_MAX 16
 static int g_fic_n = 1, g_fic_i, g_fic_songs[FIC_MAX], g_fic_cover[FIC_MAX], g_fold, g_ip_pinned, g_ip_px;  /* g_ip_px: folder whose pixels the picture holds */
 static uint64_t g_fic_img[FIC_MAX], g_fic_tex[FIC_MAX], g_fic_ui[FIC_MAX];   /* image, grcTexture, UI texture per folder */
-static char g_fic_name[FIC_MAX][64];       /* folder names from folders.txt (for last-folder.txt) */
+static char g_fic_name[FIC_MAX][64];       /* folder names from folders.txt (station.txt, else the folder): wheel label, last-folder.txt */
+static int g_fic_loaded;                   /* folders.txt read this game (the label needs it, also without the icon) */
+static void fic_load(void);
 static void ip_folder_changed(void);
 static void fic_save(void) {                 /* remember the folder for the next game start (user 2026-12-04) */
     FILE *f = fopen(RADIO_DIR "/last-folder.txt", "w");
@@ -1833,9 +1837,10 @@ static void ri_stay(void) {
 /* Song in the wheel label (idea and method from lowbit's viradio, PR #122, adapted to the game-audio Custom radio):
    Custom's name on the wheel is the game text object of key 0xFD094486 ({vtable VA 0xA7B7D20, char*}, captured by
    rc_cap_install / rc_cap_poll at CAP_RES). Its string pointer goes to one of two buffers of ours in free bss, used in
-   turn so the game never reads a half-written text: "Custom~n~<song>" while the radio is on (~n~ = the game's line
-   break), "Custom" when off. The song name is the staging text vi-radio.elf writes (0xE7C6CC0). The wheel builds the
-   label when its selection changes, so a new song shows the next time the wheel moves onto Custom.
+   turn so the game never reads a half-written text: "<station>~n~<song>" while the radio is on (~n~ = the game's line
+   break), "<station>" when off (the current folder's name, see ri_label). The song name is the staging text vi-radio.elf
+   writes (0xE7C6CC0). The wheel builds the label when its selection changes, so a new song shows the next time the
+   wheel moves onto Custom.
    First wheel view: the object has been at VA 0x80616726D10 on every launch (lowbit); while the capture waits, it is
    checked (class + the rest of "Thrillbilly Mud Club Radio") and filled into the capture slot, so rc_cap_poll finishes
    before anyone opens the wheel. Not that object: the capture waits for the wheel as before. */
@@ -1881,6 +1886,19 @@ static void ri_label_fine(uint64_t obj) {     /* the label works with this objec
     }
     g_lbl_bad = 0; g_lbl_live_t = 0; g_lbl_good = obj; g_lbl_lost = 0;
 }
+/* Station list rebuilt (#269): ri_unlock arms the capture again, and the capture cave writes "Custom" into the string of
+   the object the wheel asks for. While that is still the object the label works with, its string is one of our buffers,
+   so the first wheel view after the rebuild showed "Custom". Such an object is kept as it is, with no new capture. An
+   object that reads wrong (the #215 re-arm) never passes these checks. */
+static int rc_cap_reuse(void) {
+    uint64_t obj = g_lbl_good, vt = 0, str = 0; uint32_t one = 1;
+    if (!obj || obj != g_lbl_obj || rc_rd(obj, &vt, 8) || vt != g_base + 0xA7B7D20u - 0x400000u || rc_rd(obj + 8, &str, 8) ||
+        (str != g_base + RI_LBL_A && str != g_base + RI_LBL_B)) return 0;
+    if (phys_rw(g_base + CAP_RES, &obj, 8, 1) || phys_rw(g_base + CAP_RES + 8, &one, 4, 1)) return 0;
+    g_rc_cap = 2;
+    lg("Radio: name object %llx still carries our label: kept, no new capture", (unsigned long long)obj);
+    return 1;
+}
 static void ri_label(void) {
     if (g_rc_cap == 1 && !g_lbl_pre) {             /* first view: fill the capture slot ourselves (lowbit) */
         uint32_t hits = 0; uint64_t vt = 0, str = 0; char tail[20] = {0};
@@ -1892,6 +1910,7 @@ static void ri_label(void) {
         } else lg("Radio inject: name object not at %llx this time: the capture waits for the wheel", (unsigned long long)RI_LBL_OBJ);
     }
     if (g_rc_cap != 2) return;
+    if (!g_fic_loaded) fic_load();
     uint64_t obj = 0, vt = 0, str = 0, a = g_base + RI_LBL_A, b = g_base + RI_LBL_B;
     if (phys_rw(g_base + CAP_RES, &obj, 8, 0)) return;
     if (!obj || rc_rd(obj, &vt, 8)) { ri_label_lost(obj, "is gone (unreadable): the game rebuilt its text"); return; }
@@ -1924,16 +1943,25 @@ static void ri_label(void) {
     if (on != seen) { seen = on; seen_t = now_ms(); }
     if (now_ms() - seen_t >= 500) g_lbl_on = seen == 1;
     phys_rw(g_base + RI_STG, song, sizeof song - 1, 0);
+    /* station name (#269): the current folder's name from folders.txt (station.txt, else the folder's own name), cut as
+       the player cuts it (22 bytes, whole UTF-8 characters, no "~", which the game reads as a code); "Custom" if none */
+    char name[23]; const char *nm = g_fic_name[g_fold][0] ? g_fic_name[g_fold] : "Custom"; size_t m = strlen(nm);
+    if (m > 22) { m = 22; while (m && ((unsigned char)nm[m] & 0xC0) == 0x80) m--; }
+    for (size_t i = 0; i < m; i++) name[i] = nm[i] == '~' ? '-' : nm[i];
+    name[m] = 0;
     if (g_lbl_on && song[0]) {                     /* R2 / L2 hint with the game's own glyphs (lowbit's label) */
         static const char hint[] = "~n~~n~~INPUT_SCRIPT_LT~ ~INPUT_SCRIPT_RT~ Skip song";   /* empty line: buttons apart from the song */
-        /* the player writes the lines itself (<= 80 bytes): station or folder ~n~ title [~n~ artist]; an older player
-           wrote one line "Artist - Title" without a ~n~, then "Custom" goes on top as before */
-        int lines = strstr(song, "~n~") != NULL;
-        size_t room = RI_LBL_N - 1 - (lines ? 0 : 9) - (sizeof hint - 1), n = strnlen(song, sizeof song - 1);
-        if (n > room) { n = room; while (n && ((unsigned char)song[n] & 0xC0) == 0x80) n--; while (n && song[n - 1] == '~') n--; }
-        song[n] = 0;
-        snprintf(t, sizeof t, lines ? "%s%s" : "Custom~n~%s%s", song, hint);
-    } else snprintf(t, sizeof t, "Custom");
+        /* the player writes the lines itself (<= 80 bytes): station or folder ~n~ title [~n~ artist]. With one folder its
+           station line is always "Custom", so ours goes there; with several, the player's line stays (it names the folder
+           its song is from while a folder switch is under way). An older player wrote one line "Artist - Title" without
+           a ~n~: the station goes on top. */
+        const char *line = strstr(song, "~n~");
+        if (!line || g_fic_n == 1) snprintf(t, sizeof t, "%s~n~%s", name, line ? line + 3 : song);
+        else snprintf(t, sizeof t, "%s", song);
+        size_t room = RI_LBL_N - 1 - (sizeof hint - 1), n = strlen(t);
+        if (n > room) { n = room; while (n && ((unsigned char)t[n] & 0xC0) == 0x80) n--; while (n && t[n - 1] == '~') n--; }
+        memcpy(t + n, hint, sizeof hint);
+    } else snprintf(t, sizeof t, "%s", name);
     size_t l = strlen(g_lbl_last) + 1;                 /* the bss clear or the capture cave wrote over our text: again */
     if (mine && g_lbl_last[0] && (rc_rd(str, now, l) || memcmp(now, g_lbl_last, l))) g_lbl_last[0] = 0;
     if (!strcmp(t, g_lbl_last)) return;
@@ -1943,7 +1971,7 @@ static void ri_label(void) {
     if (mine) phys_rw(str, t, strlen(t) + 1, 1);      /* the old buffer too: a view still holding the old pointer shows the
                                                           new song, not the previous one (flicker, console 2026-12-03) */
     lg("Radio inject: wheel label \"%s\"", t);
-    /* live label v3: only a new SONG starts a hop (both texts carry a song); "Custom" <-> "Custom~n~song" (the radio
+    /* live label v3: only a new SONG starts a hop (both texts carry a song); station <-> station + song (the radio
        switching off/on while the player scrolls the wheel) never does (console 2026-12-03: hops during scrolling) */
     if (g_lv_prev[0] && strcmp(t, g_lv_prev) && strstr(t, "~n~") && strstr(g_lv_prev, "~n~")) { g_lv_req = 1; g_lv_req_t = now_ms(); }   /* both carry a song */
     snprintf(g_lv_prev, sizeof g_lv_prev, "%s", t);
@@ -2328,6 +2356,7 @@ static uint64_t ic_check_tex(uint64_t img, uint64_t tex) {
    game-owned memory: the folder switch only changes OUR pointer IP_OURS. */
 static void fic_load(void) {                 /* folders.txt -> count, songs, cover flags; current = first with songs */
     FILE *f = fopen(RADIO_DIR "/folders.txt", "r"); char l[160]; int n = 0;
+    g_fic_loaded = 1; memset(g_fic_name, 0, sizeof g_fic_name);
     g_fic_n = 1; g_fic_songs[0] = 1; g_fic_cover[0] = 0;
     if (f) {
         if (fgets(l, sizeof l, f)) n = atoi(l);
@@ -2371,7 +2400,7 @@ static const uint8_t *fic_pixels(int k) {     /* folder k's cover, else the VI i
 static void ri_icon(void) {
     if (!RI_OWN_ICON) return;
     if (g_ic < 0 || !g_ri_iconkey || g_rc_cap == 1) return;   /* the name capture owns the site until it is done */
-    if (g_ic == 0 && !g_fic_i) fic_load();
+    if (g_ic == 0 && !g_fic_i && !g_fic_loaded) fic_load();
     if (g_ic == 0 && g_fic_i) {               /* next folder's picture: same steps, fresh request block */
         uint64_t ic[5] = { 1, 0, 0, 0, 0 };
         if (phys_rw(g_base + RI_IC, ic, sizeof ic, 1) || ic_site_hook()) { lg("Radio icon: start failed (folder %d)", g_fic_i); ic_site_back(); g_ic = -1; return; }
@@ -2572,7 +2601,7 @@ static void ip_folder_changed(void) {
 static void ip_rebuild(void) {
     uint64_t zero = 0; phys_rw(g_base + IP_CUR, &zero, 8, 1);   /* cave refuses from now on: The Vault icon */
     if (++g_ip_rebuilds > 2) { g_ip = -1; lg("Radio icon: pictures lost again: The Vault icon for this game"); return; }
-    g_ic = 0; g_fic_i = 0; g_ic_tex = 0; g_ic_img = 0; g_ip_pinned = 0;          /* old objects: left as they are (leak) */
+    g_ic = 0; g_fic_i = 0; g_fic_loaded = 0; g_ic_tex = 0; g_ic_img = 0; g_ip_pinned = 0;          /* old objects: left as they are (leak) */
     memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     uint64_t z8 = 0; phys_rw(g_base + IP_PINNED, &z8, 8, 1);
     uint64_t zic[5] = {0}; phys_rw(g_base + RI_IC, zic, sizeof zic, 1);   /* else ri_icon would take the OLD image (done 3) */
@@ -3185,6 +3214,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset();
