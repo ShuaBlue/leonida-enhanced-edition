@@ -10,8 +10,9 @@ ORG 0x8F6ABA0
     lea rsp, [rsp+8]
     vmovss [r14+0x144], xmm1
     jmp 0x5E29B19
-; Second line (no cave): tier fn 0x1642630, site 0x1642672 `0f8615010000` (jbe 0x164278D, score >= 0 path) ->
-; `e91601000090` (jmp 0x164278D; nop): every score reads as tier 7 Professional. Writes no memory, nothing goes to the save.
-; Fourth line (no cave): GET level native 0x6CB1A90, 0x6CB1ABA `48638048010000` (movsxd rax,[rax+0x148]) -> `31c00f1f440000`
+; VI-Patch's second line (tier fn 0x1642630, site 0x1642672 jbe -> jmp, every score reads as Professional) is dropped in
+; Leonida Enhanced: the tier function has 25 callers, so it changed the tier for every negative score, not only the
+; player's, and the clamp above already keeps the player's score at 0 or more (score >= 0 = Professional).
+; Third line (no cave): GET level native 0x6CB1A90, 0x6CB1ABA `48638048010000` (movsxd rax,[rax+0x148]) -> `31c00f1f440000`
 ; (xor eax,eax; nop5). Level [entry+0x148] 1..3 = Psychopathic stages the menu shows instead of the score tier (script
 ; databinding: level 0 -> tier icon, 1/2/3 -> icons 5/6/7). LeonidaLoader / scripts raise it. Reads 0 -> menu uses the tier.

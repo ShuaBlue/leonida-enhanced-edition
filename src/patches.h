@@ -39,12 +39,13 @@ static const struct pline gCS[] = {   /* No Camera Shake (CAMSHAKE.md, console-t
   {0x467c614, 5, "c5fa594730", "e90f060000"},
 };
 /* No criminal profile (PROFILE.md, console-tested 2026-12-06 as XML): crime score write 0x5E29B10 -> cave 0x8F6ABA0
-   (asm/profile_lock.asm: score = max(score, 0), zero on the stack: text is execute-only) + score->tier 0x1642672
-   jbe -> jmp (every score reads as Professional; writes nothing, old saves show Professional at once). */
+   (asm/profile_lock.asm: score = max(score, 0), zero on the stack: text is execute-only). A score of 0 or more is
+   Professional. VI-Patch also forced the score->tier function 0x1642630 to Professional (0x1642672 jbe -> jmp); that
+   function has 25 callers (crime updater, script natives), so the line changed the tier for every negative score, not
+   only the player's. Dropped in Leonida Enhanced: the clamp alone keeps the player's score at 0 or more. */
 static const struct pline gNCP[] = {
   {0x8f6aba0, 26, "0000000000000000000000000000000000000000000000000000", "6a00c5f25f0c24488d642408c4c17a118e44010000e95fefebfc"},
   {0x5e29b10, 9, "c4c17a118e44010000", "e98b10140390909090"},
-  {0x1642672, 6, "0f8615010000", "e91601000090"},
   {0x6cb1aba, 7, "48638048010000", "31c00f1f440000"},   /* GET level native: level (Psychopathic stage 1-3, shown instead of the score tier) reads 0 */
 };
 /* Allow recording everywhere: the game never stops PS5 video recording, screenshots, broadcasting or screen sharing, so
@@ -461,7 +462,7 @@ static const struct pgroup GROUPS[] = {
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},
   {"PSSR auto exposure", 0, 1, gPAE},
   {"No Dark Edges", 0, 5, gD},
-  {"No criminal profile", 0, 4, gNCP},
+  {"No criminal profile", 0, sizeof gNCP / sizeof gNCP[0], gNCP},
   {"Offline Store notice", 0, sizeof gSN / sizeof gSN[0], gSN},
   {"Allow recording everywhere", 0, sizeof gAR / sizeof gAR[0], gAR},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},

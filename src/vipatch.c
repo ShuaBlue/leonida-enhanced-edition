@@ -175,7 +175,7 @@ static void load_config(int n) {
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
                        "# Radio: music in /data/leonida-ee/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
-                       "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
+                       "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
                        "# the network error, and the Store dot is hidden. For offline play only.\n"
                        "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"

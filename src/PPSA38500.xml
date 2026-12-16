@@ -224,11 +224,10 @@
       <Line Type="bytes" Address="0x08812402" Value="e9f981b5009090" />
     </PatchList>
   </Metadata>
-  <Metadata Title="Grand Theft Auto VI" Name="No criminal profile" Note="Crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+  <Metadata Title="Grand Theft Auto VI" Name="No criminal profile" Note="Crimes no longer lower your criminal profile. It stays at Professional, as in a new game. An old save with a lower profile reaches Professional at its next crime." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
       <Line Type="bytes" Address="0x0936aba0" Value="6a00c5f25f0c24488d642408c4c17a118e44010000e95fefebfc" />
       <Line Type="bytes" Address="0x06229b10" Value="e98b10140390909090" />
-      <Line Type="bytes" Address="0x01a42672" Value="e91601000090" />
       <Line Type="bytes" Address="0x070b1aba" Value="31c00f1f440000" />
     </PatchList>
   </Metadata>
