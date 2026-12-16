@@ -1,187 +1,182 @@
-<h1 align="center">VI-Patch</h1>
+# Leonida Enhanced Edition
 
-<p align="center">
-  <strong>Patches for Grand Theft Auto VI PS5.</strong><br>
-</p>
+A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game runs: higher frame rate, 120 Hz,
+weather and rain fixes, a radio station with your own music, extra camera and picture options, and a settings tab
+in the game's own menu.
 
-<p align="center">
-  <code>PPSA38500</code> &nbsp;&middot;&nbsp;
-  <code>v01.002.001</code> &nbsp;&middot;&nbsp;
-  <code>v01.002.002</code>
-</p>
+Leonida Enhanced Edition is a maintained continuation of [VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3,
+based on VI-Patch 1.9.5 and keeping its history. It adds the fixes from pull requests that were waiting upstream,
+leaves out a few features (see "Changes from VI-Patch 1.9.5"), and builds every file it ships from this repository.
 
----
+**Game version: GTA VI `PPSA38500` version 01.002.001 only.** Every patch checks the game's original bytes before it
+writes anything; on any other version the patches are skipped and the log says so.
 
-VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch System](https://github.com/illusionyy/ps-patch-system), or with the **VI-Patch Payload**.
+## Install
 
----
+Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsPLK (the Y2JB autoloader bundles it):
 
-## Patches
+1. Download `leonida-ee.elf` from the [latest release](https://github.com/lowbit/leonida-enhanced-edition/releases/latest).
+   The release lists its SHA-256.
+2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.
+3. If VI-Patch is in your autoload list, take it out. Only one of the two can run (they use the same lock port and
+   patch the same bytes); the second one to start reports "already running" and exits.
+4. Start GTA VI. A notification lists how many patches went in.
 
-- **Unlock FPS (XML only)**: 60 FPS at 60 Hz, or 120 FPS at 120 Hz (forced on in PS Patch System settings).
+Any other ELF loader works too: send `leonida-ee.elf` to it before you start the game. The payload stays running
+and patches the game again at every start. An update only takes effect after the old payload process has ended
+(a reboot, or killing it in Payload Manager).
 
-- **60 FPS**: removes the 30 fps cap. Needs 120 Hz forced on in PS Patch System settings.
+## Settings
 
-- **40 FPS**: locks the game at a steady 40 FPS. Needs 120 Hz output (forced on in PS Patch System settings).
+The payload keeps its files in `/data/leonida-ee/`:
 
-- **1080p**: renders the game at 1080p instead of 1440p. Works on its own (30 FPS) or together with 60 FPS.
+- `vipatch.txt`: one line per patch, `name=1` on, `name=0` off. Read again every time GTA VI starts. Missing lines
+  are added with their default. Lines of features Leonida Enhanced does not have are left alone and ignored.
+- `fov.txt`, `freecam.txt`, `gyro.txt`, `colorfilter.txt`, `store.txt` and the row files: written by the payload,
+  explained in their own comment lines.
+- `radio/`: music for the Custom station (MP3, FLAC, OGG, WAV). One folder level of playlists, each with an optional
+  `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive works too.
+- `payload.log`: this session's log, every line with the console time. `payload.log.1` is the session before.
 
-- **720p**: renders at 720p instead of 1440p, Use it together with 60 FPS.
+**Coming from VI-Patch:** on the first start, when `/data/leonida-ee/` has no `vipatch.txt` yet and
+`/data/vi-patch/` exists, the payload copies VI-Patch's settings files over and moves its `radio/` folder (one rename,
+nothing is copied twice). The log lists each step and a notification says it happened. `/data/vi-patch/` is never
+deleted; it gets a `MOVED-TO-LEONIDA-EE.txt` note and can be removed by hand afterwards.
 
-- **PS5 Pro (TAA / PSSR) preset**: The game uses the base PS5 graphics preset, for more FPS. **with TAA** gives the most FPS; **with PSSR** keeps the Pro's PSSR upscaler Use only one. Made By [Criminal](https://github.com/TheaCriminal) and Raul.
-- **PSSR auto exposure** (PS5 Pro with PSSR only): reduces the sky flashing when you drive fast, without switching to TAA. A few faint flashes can remain.
+Most options can also be changed in the game: **Settings > LEONIDA** (needs "Unlock hidden settings", on by default).
 
-- **Ultrawide 21:9 / 32:9**: for ultrawide monitors. The game renders 21:9 or 32:9 squeezed into the 16:9 signal (the PS5 only outputs 16:9), and your monitor stretches it back. Not compatible with Third person FOV patch.
+Default `vipatch.txt`:
 
-- **Weather fix**: on version 01.002.001 the weather gets stuck on sunny days (a game bug). This brings back rain, storms, hurricanes, fog and the four seasons.
+```ini
+60 FPS=1
+40 FPS=0
+1080p=0
+720p=0
+First person=0
+No Vignette=0
+No depth of field=0
+No lens flare=0
+No Motion Blur=0
+No Bloom=0
+No Camera Shake=0
+Freecam=0
+Gyro aim=0
+120 Hz=1
+Custom radio=0
+Skip intro logos=0
+Weather fix=1
+Rain fix=1
+Close game fix=1
+Remote Play vibration fix=0
+PS5 preset on PS5 Pro with PSSR=0
+PS5 preset on PS5 Pro with TAA=0
+PSSR auto exposure=0
+No Dark Edges=0
+No criminal profile=0
+Offline Store notice=0
+Allow recording everywhere=0
+Unlock hidden settings=1
+Ultrawide 21:9=0
+Ultrawide 32:9=0
+FOV=1
+```
 
-- **Rain fix (payload only)**: on 01.002.001 the rain days of the seasons and the Shower weather show sun or a few clouds and no rain, even when the forecast or the weather menu says rain. The payload gives those weather types rain clouds, so rain falls at the strength the game sets for each of them (light showers to heavy rain). Works with or without the Weather fix; the game still decides when it rains.
+## Features
 
-- **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
+"Tested" is the result of the console test of this release on a base PS5 (FW 13.00).
 
-- **Remote Play vibration fix**: brings back controller vibration over Remote Play (chiaki-ng, PS5Upload...). Made by [brianbri6](https://github.com/brianbri6) and [VibePorter](https://github.com/VibePorter).
+| Feature | Key (default) | What it does | Tested |
+|---|---|---|---|
+| 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | pending |
+| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. Use 60 FPS or 40 FPS, not both. | pending |
+| 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz. | pending |
+| 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | pending |
+| PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | pending (needs a PS5 Pro) |
+| PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | pending (needs a PS5 Pro) |
+| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. | pending |
+| Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | pending |
+| Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | pending |
+| Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | pending |
+| First person | (off) | R3 + D-pad Right switches between first and third person. | pending |
+| Freecam | (off) | R3 + D-pad Left: a free camera; speed kept in `freecam.txt`. | pending |
+| Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | pending |
+| FOV and First Person FOV | `FOV` (on) | Third-person field of view from `fov.txt`, first-person zoom from its tab row; both change live. | pending |
+| Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | pending |
+| Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. | pending |
+| Color filter | tab rows | Eleven color looks, Settings > LEONIDA > Picture ([screenshots](images/color-filter)). | pending |
+| No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | pending |
+| Skip intro logos | (off) | Skips the Rockstar logo movie. | pending |
+| No criminal profile | (off) | Crimes no longer lower the criminal profile. | pending |
+| Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots](images/store)). | pending |
+| Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | pending |
+| Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | pending |
 
-- **First person**: press **R3** + **D-pad Right** to switch between first and third person. FOV can be change using the Unlock hidden settings patch.
+The file `src/PPSA38500.xml` holds the same patches (without the payload-only ones: 120 Hz, Rain fix, Custom radio,
+Unlock hidden settings, FOV rows, Color filter, Offline Store notice) for
+[PS Patch System](https://github.com/illusionyy/ps-patch-system): copy it to `/data/user/patches/xml_prospero/`. Use
+the XML or the payload, not both.
 
-- **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
+## Changes from VI-Patch 1.9.5
 
-- **Custom radio (payload only)**: a new **Custom** station in the radio wheel that plays **your own music**. Put **MP3, FLAC, OGG or WAV** files in `/data/vi-patch/radio/` or in a folder called `radio` on a USB drive. In a car, open the radio wheel and pick **Custom** (the [VI icon](https://github.com/ZiZc3/VI-Patch/blob/main/src/icon/custom-icon-flat.png)).
-  - **Folders:** make folders inside `radio`, one per playlist (up to 16). Each one shows its own name and picture in the wheel (put a `cover.png` or `cover.jpg` in the folder).
-  - **Controls:** **R2 / L2** (wheel open) = next / previous song · **L3** (wheel open) = next folder · **L3 + D-pad Right / Left** = next / previous song anytime.
-> [!NOTE]
-> **Custom radio** needs Unlock hidden settings = 1 to show song names, folder names and covers in the radio wheel.
+- Added from pull requests to VI-Patch: the Custom icon crash fix (#240), Custom's wheel label in non-English games
+  (#223), the radio starting with music only in playlist folders (#228), the Remote Play vibration fix (#239), gyro
+  aim only while aiming (#202), PSSR auto exposure (#275), and cave map rows for gta6-blinker (#244) and
+  gta6-carnames (#249).
+- Close game fix is on by default.
+- The log keeps the previous session and has a time on every line.
+- Left out: Mandy / Vicky replaces Lucia, No clothing, Uncensored, Gore dead bodies, Dismemberment, Explosion
+  dismemberment, Weather fix Classic, and the optional ShellCore 120 Hz hook. Three rows of the LEONIDA tab that
+  belonged to them still show as "Unused" and do nothing.
 
-- **Unlock hidden settings (payload only)**: shows the settings game hide in the menu. **Camera → First Person** field of view and in vehicles, head bob, camera auto level, first person in cover / vehicles / ragdoll, hood camera, underwater and **Controller → First Person Aim and Look** first-person look and aim sensitivity and acceleration, plus mouse settings.
+## Building
 
-- **Third person FOV (payload only)**: a wider or closer third-person view, set in `/data/vi-patch/fov.txt` and can be changed while you play.
+Everything that ships is built from this repository, in Docker:
 
-- **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
+```
+build/build.sh
+```
 
-- **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default). The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
+It builds the image from `build/Dockerfile` (Ubuntu 26.04, clang 18, PS5 Payload SDK v0.42) and runs `make` in
+`src/`: the radio player against the OnionHEN libraries in `third_party/onionhen`, the Custom station tool, the
+in-game radio caves, the payload, and the cave map check (`src/check_caves.py`). Output: `src/leonida-ee.elf`. Pushing
+a `v*` tag runs the same build on GitHub and attaches the ELF and its SHA-256 to the release.
 
-- **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
-
-- **Offline Store notice** (payload): selecting **Store** in the pause menu shows a short notice in the game's own box with a **Back** button, instead of the empty Store page and the "No Network Connection" error. The text comes from `/data/vi-patch/store.txt` (made on first use; one line per line, read again when you change it). Also hides the yellow dot on Store, which never clears offline (the XML has that part as **No Store dot**; both can be on together). Not tested online; turn it off before playing online.
-- **Allow recording everywhere**: the game never pauses the PS5's gameplay recording or blocks screenshots and broadcasting, so "Gameplay recording paused because you entered a blocked scene" no longer comes (the Store page in the pause menu, for one).
-
-- **No Vignette**: no dark corners when you drive fast or aim.
-
-- **No Dark Edges**: removes the darkening at the top, bottom and sides of the screen.
-
-- **No Motion Blur**: fully removes the motion blur, The game's own setting only lowers it.
-
-- **No Bloom**: removes the bloom glow around lights, the sun and the sky.
-
-- **No depth of field**: turns off the depth of field effect.
-
-- **No lens flare**: removes lens flares from the sun and lights.
-
-- **No Camera Shake**: removes the camera shake when shooting, from explosions and while driving fast.
-
-- **Color filter (payload only)**: give the whole game a color look from the VI-PATCH tab → Picture. Color Filter picks the look Changes live and is kept for the next start; the game's own effects (and cutscenes that use them) take over while they run. **Needs Unlock hidden settings**. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
-
-  <table>
-  <tr><td align="center"><a href="images/color-filter/off.jpg"><img src="images/color-filter/off.jpg" width="260" alt="0 Off (the game)"></a><br>0 Off (the game)</td><td align="center"><a href="images/color-filter/vice-neon.jpg"><img src="images/color-filter/vice-neon.jpg" width="260" alt="1 Vice Neon"></a><br>1 Vice Neon</td><td align="center"><a href="images/color-filter/miami-pink.jpg"><img src="images/color-filter/miami-pink.jpg" width="260" alt="2 Miami Pink"></a><br>2 Miami Pink</td></tr>
-  <tr><td align="center"><a href="images/color-filter/mexico-filter.jpg"><img src="images/color-filter/mexico-filter.jpg" width="260" alt="3 Mexico Filter"></a><br>3 Mexico Filter</td><td align="center"><a href="images/color-filter/golden-hour.jpg"><img src="images/color-filter/golden-hour.jpg" width="260" alt="4 Golden Hour"></a><br>4 Golden Hour</td><td align="center"><a href="images/color-filter/synthwave.jpg"><img src="images/color-filter/synthwave.jpg" width="260" alt="5 Synthwave"></a><br>5 Synthwave</td></tr>
-  <tr><td align="center"><a href="images/color-filter/noir.jpg"><img src="images/color-filter/noir.jpg" width="260" alt="6 Noir"></a><br>6 Noir</td><td align="center"><a href="images/color-filter/old-film.jpg"><img src="images/color-filter/old-film.jpg" width="260" alt="7 Old Film"></a><br>7 Old Film</td><td align="center"><a href="images/color-filter/night-vision.jpg"><img src="images/color-filter/night-vision.jpg" width="260" alt="8 Night Vision"></a><br>8 Night Vision</td></tr>
-  <tr><td align="center"><a href="images/color-filter/bleach.jpg"><img src="images/color-filter/bleach.jpg" width="260" alt="9 Bleach"></a><br>9 Bleach</td><td align="center"><a href="images/color-filter/cold-blue.jpg"><img src="images/color-filter/cold-blue.jpg" width="260" alt="10 Cold Blue"></a><br>10 Cold Blue</td><td align="center"><a href="images/color-filter/matrix.jpg"><img src="images/color-filter/matrix.jpg" width="260" alt="11 Matrix"></a><br>11 Matrix</td></tr>
-  </table>
-
----
-
-## XML or Payload?
-
-Most patches work with **both**. A few don't:
-
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch · Rain fix
-- 📄 **XML only:** Unlock FPS
-
-> [!NOTE]
-> Patches marked **(payload only)** or **(XML only)** in the list below only work with that one.
-
----
-
-Use either the XML or the payload, not both.
-
-## Run XML
-
-You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-system)** running.
-
-1. Copy `PPSA38500.xml` to `/data/user/patches/xml_prospero/`.
-2. Turn on the patches you want in PS Patch System.
-3. Start the game.
-
-## Run Payload
-
-1. Send `vi-patch.elf` with your payload loader **before** you start the game.
-2. Start the game.
-3. 60 FPS and Weather fix on by default. and you can enable other patches in `/data/vi-patch/vipatch.txt`
-
-> [!TIP]
-> **Choose your patches** in `/data/vi-patch/vipatch.txt` (made on the first run). Set a patch to `1` for on or `0` for off, then send the payload again before you start the game.
->
-> ```ini
-> 60 FPS=1
-> 40 FPS=0
-> 120 Hz=1
-> 1080p=0
-> 720p=0
-> First person=0
-> No Vignette=0
-> No depth of field=0
-> No lens flare=0
-> No Motion Blur=0
-> No Bloom=0
-> No Camera Shake=0
-> No criminal profile=0
-> Offline Store notice=0
-> Allow recording everywhere=0
-> Freecam=0
-> Gyro aim=0
-> Custom radio=0
-> Skip intro logos=0
-> Weather fix=1
-> Rain fix=1
-> Close game fix=1
-> Remote Play vibration fix=0
-> PS5 preset on PS5 Pro with PSSR=0
-> PS5 preset on PS5 Pro with TAA=0
-> PSSR auto exposure=0
-> No Dark Edges=0
-> Unlock hidden settings=1
-> Ultrawide 21:9=0
-> Ultrawide 32:9=0
-> FOV=1
-> ```
-
-### Payload Manager
-
-Install and update the payload from **[PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager)**:
-
-1. Go to **Settings** → **Manage Sources** → **Add Source**.
-2. Paste this URL and press **Add**:
-   ```
-   https://github.com/ZiZc3/VI-Patch/releases/latest/download/payloads.json
-   ```
-3. Install **VI-Patch** from the **Get Payloads** category. New versions show up as updates.
-
-> [!IMPORTANT]
-> The patches are made for game version **01.002.001** and **01.002.002** only.
-
----
+`src/patches.h` (the patch bytes) and `src/iconpick2.h` are kept by hand: no generator for them is public.
+`src/caves.map` records which bytes of the game's free areas each patch owns, and those of other GTA VI mods.
 
 ## Credits
 
-- **[PS Patch System](https://github.com/illusionyy/ps-patch-system)** by illusionyy: the patch loader
-- **[Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches)**: the Close game fix
-- **[brianbri6](https://github.com/brianbri6)** & **[VibePorter](https://github.com/VibePorter)**: the Remote Play vibration fix
-- **[idarius](https://github.com/idarius)** & **[TaPiOn-](https://github.com/TaPiOn-)**: findings behind the Weather fix
-- **Criminal**: the 60 FPS patch, Unlock FPS, the frame-time fix and the PS5 Pro presets
-- **[HSgod](https://github.com/HSgod/ps5-fpsunlocker-gta6)**: research on the 30 FPS cap and the render resolution, and the 120 Hz route
-- **[OverkillLabs3](https://github.com/OverkillLabs3)**: the research and patch behind No Dark Edges
-- **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)**: the projection method used by the FOV patch
-- **[SoftCastleCode](https://github.com/SoftCastleCode)**: the Freecam, the own memory block and the Color filter
-- **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing used by the payload
-- **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis**: the MP3, FLAC, WAV and OGG decoders of Custom radio (public domain)
-- **[Gyro4All](https://github.com/gfgerard/Gyro4All)** by gfgerard: the camera method behind Gyro aim (MIT)
-- **[lowbit](https://github.com/lowbit)**: the work behind the song name in the wheel, R2 / L2 skip, live broadcast and loudness levelling of Custom radio, and Custom in stereo
+Leonida Enhanced Edition is VI-Patch's work carried on. Everyone below wrote or found something that is still in it.
+
+- **[ZiZc3](https://github.com/ZiZc3)**: VI-Patch, the payload and most of the patches in it.
+- **[Criminal](https://github.com/TheaCriminal)**: 60 FPS, Unlock FPS, the frame-time fix and the PS5 Pro presets
+  (with Raul).
+- **[HSgod](https://github.com/HSgod/ps5-fpsunlocker-gta6)**: research on the 30 fps cap and the render resolution,
+  and the 120 Hz route.
+- **[SoftCastleCode](https://github.com/SoftCastleCode)**: Freecam, the payload's own memory block, Color filter,
+  the Custom icon crash fix and bringing in the Remote Play vibration fix.
+- **[idarius](https://github.com/idarius)** and **[TaPiOn-](https://github.com/TaPiOn-)**: the findings behind the
+  Weather fix.
+- **[Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches)**: the Close game fix.
+- **[brianbri6](https://github.com/brianbri6)** and **[VibePorter](https://github.com/VibePorter)**: the Remote Play
+  vibration fix.
+- **[OverkillLabs3](https://github.com/OverkillLabs3)**: the research and patch behind No Dark Edges.
+- **[FranLMSP](https://github.com/FranLMSP)**: separate gyro sensitivity for X and Y.
+- **[S01anum](https://github.com/S01anum)**: gyro aim only while aiming.
+- **[dilalej](https://github.com/dilalej)**: Custom radio fixes for non-English games and playlist-only folders,
+  and reviews.
+- **[Maksio2019](https://github.com/Maksio2019)**: PSSR auto exposure.
+- **[haki6661](https://github.com/haki6661)**: cave map rows for gta6-blinker and gta6-carnames.
+- **[lowbit](https://github.com/lowbit)**: Custom radio's song name, skip, live broadcast, loudness and stereo, the
+  Rain fix, Offline Store notice, Allow recording everywhere, and this continuation.
+- **[illusionyy / PS Patch System](https://github.com/illusionyy/ps-patch-system)** (Apache-2.0): the patch loader
+  the XML is for, and the 120 Hz video-out method the payload ports.
+- **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing.
+- **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)** (GPL-3.0): the projection method of the FOV
+  and Ultrawide patches.
+- **[gfgerard / Gyro4All](https://github.com/gfgerard/Gyro4All)** (MIT): the camera method behind gyro aim.
+- **[aydencharles / OnionHEN](https://github.com/aydencharles/onionHEN)** (GPL-3.0): the process and loader
+  libraries the radio player is built on (`third_party/onionhen`).
+- **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis** (public domain): the
+  MP3, FLAC, WAV and OGG decoders.
+- bystritskiy: the idea for playlist covers.
