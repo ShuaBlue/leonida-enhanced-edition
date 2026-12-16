@@ -369,7 +369,7 @@ static const struct pline gDh[] = {
 #define OWNTOG_TITLE_1 0x9ECA210u   /* rowrec title word of toggle row 1 */
 #define OWNTOG_TITLE_2 0x9ECA260u   /* rowrec title word of toggle row 2 */
 #define OWNTOG_TITLE_3 0x9ECA2B0u   /* rowrec title word of toggle row 3 */
-#define OWNTOG_TITLE_4 0x9ECA300u   /* rowrec title word of toggle row 4 */
+#define OWNTOG_TITLE_4 0x9ECA300u   /* rowrec title word of toggle row 4 (former Uncensored, inert "Unused" row: nothing reads it, do not reuse the slot) */
 #define OWNTOG_TITLE_5 0x9ECA350u   /* rowrec title word of toggle row 5 */
 #define OWNTOG_TITLE_6 0x9ECA3A0u   /* rowrec title word of toggle row 6 */
 #define OWNTOG_TITLE_7 0x9EC96E0u   /* rowrec title word of toggle row 7 */
@@ -379,7 +379,7 @@ static const struct pline gDh[] = {
 #define OWNTOG_VAL_1 0xE7C7D04u
 #define OWNTOG_VAL_2 0xE7C7D08u
 #define OWNTOG_VAL_3 0xE7C7D0Cu
-#define OWNTOG_VAL_4 0xE7C7D10u
+#define OWNTOG_VAL_4 0xE7C7D10u     /* row 4 value: inert, see OWNTOG_TITLE_4 */
 #define OWNTOG_VAL_5 0xE7C7D14u
 #define OWNTOG_VAL_6 0xE7C7D18u
 #define OWNTOG_VAL_7 0xE7C7D1Cu

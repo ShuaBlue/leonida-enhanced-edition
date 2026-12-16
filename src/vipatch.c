@@ -1233,7 +1233,7 @@ static int player_running(void) {           /* the player holds UDP 127.0.0.1:91
     close(s); return busy;
 }
 /* Radio Volume row (LEONIDA > Experimental, row 10): 0..10 = 0..100 % of the player's own stream (vi-radio.elf "vol N",
-   pkt 5 to its audio service). Not the game or the PS5 system volume. Default 6 (60 %, the player's own default is 70).
+   pkt 5 to its audio service). Not the game or the PS5 system volume. Default 10 (100 %, RADVOL_DEF; the player's own default is 70).
    Saved in radiovol.txt; written into radio.txt before the player starts, so it starts at that level with no notification. */
 #define RADVOL_FILE DIR_ "/radiovol.txt"
 #define RADVOL_DEF  10u
