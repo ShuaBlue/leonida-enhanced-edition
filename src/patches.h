@@ -455,7 +455,7 @@ static const struct pgroup GROUPS[] = {
   {"Skip intro logos", 0, 2, g5},
   {"Weather fix", 1, 2, g6},
   {"Rain fix", 1, 0, NULL},   /* payload only: data writes, rain_tick in vipatch.c */
-  {"Close game fix", 0, 1, gX},
+  {"Close game fix", 1, 1, gX},
   {"Remote Play vibration fix", 0, 1, gRPV},
   {"PS5 preset on PS5 Pro with PSSR", 0, 22, gPS},
   {"PS5 preset on PS5 Pro with TAA", 0, 44, gPT},

@@ -142,7 +142,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Skip intro logos=0
 > Weather fix=1
 > Rain fix=1
-> Close game fix=0
+> Close game fix=1
 > Remote Play vibration fix=0
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
