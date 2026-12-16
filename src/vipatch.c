@@ -3191,7 +3191,10 @@ static void rain_tick(void) {
    is set: that pin is the player's choice (wx_tick asks for it again every 2 s). A clock jump (save load, time skip,
    the Time row) restarts the count. Polled every 3 s, only while the Weather fix cave is in place.
    Scripts win: when a script pins the type we released again within an in-game day, that pin is the script's intent,
-   not a leftover, so it is left alone until it goes away or changes (logged once, no notification).
+   not a leftover, so it is left alone (logged once, no notification) until it goes away or changes, or until it has
+   been on for a whole in-game day of running clock itself: then it is released like any stale pin (the save rule does
+   not apply to it), and a later pin of that type is counted as a new pin. A clock jump forgets the released type, so a
+   loaded older save or a time skip never makes a pin "a re-pin".
    Known limit: a mission that pins the same type as a leftover pin with no transition between them cannot be told
    apart from the leftover, so it can be released WF_SAVE_GRACE game minutes after the save that came before it. */
 #define WF_CLOCK     0xDCEC6D0u      /* {weekday, day, month 0-11, year, hour, minute, second, ms} i32 */
@@ -3205,11 +3208,11 @@ static void rain_tick(void) {
 struct wf_clock { int32_t weekday, day, month, year, hour, minute, second, ms; };
 static int g_wf_have; static int64_t g_wf_at, g_wf_last_min, g_wf_pin_since, g_wf_saved_at, g_wf_last_save; static int32_t g_wf_pin;
 static int32_t g_wf_rel_type, g_wf_keep;   /* type we released last (and when), a re-pin of it we leave alone; -1 none */
-static int64_t g_wf_rel_min;
+static int64_t g_wf_rel_min, g_wf_keep_since;   /* game minute of the release, and of the keep */
 static int g_wf_logged;                    /* bit 1: no /user/home, bit 2: hold clear failed (once per game) */
 static void wf_reset(void) {
     g_wf_have = 0; g_wf_at = 0; g_wf_pin = -1; g_wf_saved_at = -1; g_wf_last_save = -1;
-    g_wf_rel_type = -1; g_wf_keep = -1; g_wf_rel_min = 0; g_wf_logged = 0;
+    g_wf_rel_type = -1; g_wf_keep = -1; g_wf_rel_min = 0; g_wf_keep_since = 0; g_wf_logged = 0;
 }
 static int wf_valid(const struct wf_clock *c) {
     return c->month >= 0 && c->month < 12 && c->day >= 1 && c->day <= 31 && c->hour >= 0 && c->hour < 24 &&
@@ -3251,6 +3254,17 @@ static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime acro
     closedir(home);
     return newest;
 }
+/* writes -1 to the pinned type and reads it back; 0 on success */
+static int wf_release(const struct wf_clock *c, int32_t pinned, const char *why, int64_t minutes) {
+    int32_t none = -1, chk = 0;
+    if (phys_rw(g_base + WF_PINNED, &none, 4, 1) || phys_rw(g_base + WF_PINNED, &chk, 4, 0) || chk != -1) {
+        lg("Weather fix: releasing pinned weather type %d failed", pinned); g_wf_at = now_ms() + 60000; return -1;
+    }
+    lg("Weather fix: %d-%02d-%02d %02d:%02d: released weather type %d (%s), pinned for %lld in-game minutes", c->year,
+       c->month + 1, c->day, c->hour, c->minute, pinned, why, (long long)minutes);
+    notify("Weather fix: released a weather lock a script left behind");
+    return 0;
+}
 static void wf_tick(void) {
     int gi = cfg_index("Weather fix");
     if (gi < 0 || !g_on[gi] || !g_base || now_ms() < g_wf_at) return;
@@ -3273,16 +3287,23 @@ static void wf_tick(void) {
     int64_t min = wf_minutes(&c);
     int jumped = g_wf_have && (min < g_wf_last_min || min - g_wf_last_min > WF_JUMP);
     g_wf_have = 1; g_wf_last_min = min;
+    if (jumped) { g_wf_rel_type = -1; g_wf_keep = -1; }     /* a load or skip: our last release says nothing about now */
     int64_t save = wf_latest_save();
     int saved = g_wf_last_save >= 0 && save > g_wf_last_save;   /* the first poll only sets the baseline */
     if (save > g_wf_last_save) g_wf_last_save = save;
     if (pinned < 0 || target >= 0 || hold != 0 || g_wx_last) { g_wf_pin = -1; g_wf_keep = -1; return; }   /* nothing pinned, held, or our row's pin */
-    if (pinned == g_wf_keep) return;                         /* a script's re-pin we leave alone */
+    if (pinned == g_wf_keep) {                               /* a script's re-pin we leave alone, for one in-game day */
+        if (min - g_wf_keep_since < WF_STALE) return;
+        if (!wf_release(&c, pinned, "kept re-pin on for a whole in-game day", min - g_wf_keep_since)) {
+            g_wf_keep = -1; g_wf_pin = -1; g_wf_rel_type = -1;   /* the next pin of it is a new pin, not a re-pin */
+        }
+        return;
+    }
     g_wf_keep = -1;
-    if (pinned == g_wf_rel_type && min - g_wf_rel_min < WF_STALE) {   /* pinned again within a day of our release */
+    if (pinned == g_wf_rel_type && min >= g_wf_rel_min && min - g_wf_rel_min < WF_STALE) {   /* again within a day of our release */
         lg("Weather fix: %d-%02d-%02d %02d:%02d: a script pinned weather type %d again after it was released: kept", c.year,
            c.month + 1, c.day, c.hour, c.minute, pinned);
-        g_wf_keep = pinned; g_wf_pin = -1;
+        g_wf_keep = pinned; g_wf_keep_since = min; g_wf_pin = -1;
         return;
     }
     if (pinned != g_wf_pin || jumped) {                      /* a new pin (or a load / skip): start counting */
@@ -3292,14 +3313,7 @@ static void wf_tick(void) {
     if (saved) g_wf_saved_at = min;                          /* a save while this pin is on: no mission owns it */
     const char *why = g_wf_saved_at >= 0 && min - g_wf_saved_at >= WF_SAVE_GRACE ? "still on after a save"
                     : min - g_wf_pin_since >= WF_STALE ? "on for a whole in-game day" : NULL;
-    if (!why) return;
-    int32_t none = -1, chk = 0;
-    if (phys_rw(g_base + WF_PINNED, &none, 4, 1) || phys_rw(g_base + WF_PINNED, &chk, 4, 0) || chk != -1) {
-        lg("Weather fix: releasing pinned weather type %d failed", pinned); g_wf_at = now_ms() + 60000; return;
-    }
-    lg("Weather fix: %d-%02d-%02d %02d:%02d: released weather type %d (%s), pinned for %lld in-game minutes", c.year,
-       c.month + 1, c.day, c.hour, c.minute, pinned, why, (long long)(min - g_wf_pin_since));
-    notify("Weather fix: released a weather lock a script left behind");
+    if (!why || wf_release(&c, pinned, why, min - g_wf_pin_since)) return;
     g_wf_pin = -1; g_wf_rel_type = pinned; g_wf_rel_min = min;
 }
 static void rows_tick(void) {
