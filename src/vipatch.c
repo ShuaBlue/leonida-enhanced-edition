@@ -3380,7 +3380,9 @@ static pid_t wait_game(void) {
    of the tables and is ours whatever it holds.
    Checked only before writing: tables already fully in place stay "already in place", even if another mod later
    put data into a zero gap between them.
-   tab_area: 0 = empty or ours, 1 = foreign (first foreign rva and byte in *at, *byte), -1 = not readable (yet). */
+   tab_area: 0 = empty or ours, 1 = foreign (first foreign rva and byte in *at, *byte), 2 = foreign but the row
+   records carry the tab's own signature (feedc8f2feedc8f2) where ours start: VI-Patch's tab or an older Leonida
+   Enhanced one (payload swapped mid-game, or the XML "Unlock hidden settings"), -1 = not readable (yet). */
 #define TAB_LO 0x9EC8EC0u
 #define TAB_HI 0x9ECC000u
 #define FOV_D_LO 0x9EC9F00u
@@ -3398,10 +3400,20 @@ static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
     }
     if (lo >= hi) return 0;
     if (phys_rw(base + lo, cur + (lo - TAB_LO), hi - lo, 0)) return -1;
+    static const uint8_t SIG[8] = { 0xfe, 0xed, 0xc8, 0xf2, 0xfe, 0xed, 0xc8, 0xf2 };   /* row record start */
     for (uint32_t a = lo; a < hi; a++) {
         uint8_t c = cur[a - TAB_LO];
         if (a >= FOV_D_LO && a < FOV_D_HI) continue;
-        if (c && c != want[a - TAB_LO]) { *at = a; *byte = c; return 1; }
+        if (c && c != want[a - TAB_LO]) {
+            int recs = 0, sig = 0;
+            *at = a; *byte = c;
+            for (size_t i = 0; i < sizeof g_names / sizeof g_names[0]; i++) {
+                const struct pline *l = &g_names[i];
+                if (l->rva < TAB_LO || l->rva + l->n > TAB_HI || l->n < 8 || memcmp(want + (l->rva - TAB_LO), SIG, 8)) continue;
+                recs++; sig += !memcmp(cur + (l->rva - TAB_LO), SIG, 8);
+            }
+            return recs && sig * 2 >= recs ? 2 : 1;   /* most of our row records already there: a tab, not another mod */
+        }
     }
     return 0;
 }
@@ -3426,7 +3438,7 @@ static uint64_t patch_game(pid_t pid, int n) {
         for (int i = 0; i < n; i++) {
             if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
             st[i] = group_state(base, &GROUPS[i]);
-            if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) == 1) continue;   /* another mod's data: skipped below, no wait */
+            if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) > 0) continue;   /* another mod's or an older tab: skipped below, no wait */
             if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
         }
         if (ready) break;
@@ -3453,6 +3465,13 @@ static uint64_t patch_game(pid_t pid, int n) {
                    " foreign byte at rva %x: %02x; LPZ-Framegen, for one, writes there). Left as it is: no LEONIDA tab and"
                    " no hidden settings rows this launch, every other patch works.", g->name, TAB_LO, TAB_HI, at, b);
                 if (!g_tab_noted) { g_tab_noted = 1; notify("LEONIDA tab left out: another mod uses its memory (see payload.log)"); }
+                skipped++; continue;
+            }
+            if (ta == 2) {
+                lg("%s: SKIPPED: an older VI-Patch or Leonida Enhanced tab is already in this game's memory (its row records"
+                   " are in place, first different byte at rva %x: %02x). Left as it is: restart GTA VI to get this"
+                   " version's tab; every other patch works.", g->name, at, b);
+                if (!g_tab_noted) { g_tab_noted = 1; notify("LEONIDA tab left out: an older VI-Patch or Leonida tab is in this game. Restart GTA VI to get this one."); }
                 skipped++; continue;
             }
             if (ta < 0) { lg("%s: SKIPPED (the LEONIDA tab's memory is not readable)", g->name); skipped++; continue; }
