@@ -3232,17 +3232,15 @@ static int wf_valid(const struct wf_clock *c) {
     return c->month >= 0 && c->month < 12 && c->day >= 1 && c->day <= 31 && c->hour >= 0 && c->hour < 24 &&
            c->minute >= 0 && c->minute < 60 && c->year > 1900 && c->year < 2600;
 }
-/* monotonic, for comparisons only. Months count as 31 days, so the end of a shorter month reads as a jump of up to
-   3 days (more than WF_JUMP): it only restarts the pin count, which delays a release. */
-static int64_t wf_minutes(const struct wf_clock *c) {
-    return (((int64_t)c->year * 12 + c->month) * 31 + c->day) * 1440 + c->hour * 60 + c->minute;
-}
 static int64_t wf_seconds(const struct wf_clock *c, int32_t day_offset) {   /* game time, seconds since 1970 */
     int64_t y = c->year - (c->month < 2), m = c->month + 1, era = (y >= 0 ? y : y - 399) / 400;
     int64_t yoe = y - era * 400, doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + c->day - 1;
     int64_t days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468 + day_offset;
     return days * 86400 + c->hour * 3600 + c->minute * 60 + c->second;
 }
+/* game minutes since 1970 from the real calendar, so the step from the last day of any month or year to the next
+   day is one day, never a jump */
+static int64_t wf_minutes(const struct wf_clock *c) { return (wf_seconds(c, 0) - c->second) / 60; }
 static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime across all users, 0 if none */
     int64_t newest = 0;
     DIR *home = opendir("/user/home");
