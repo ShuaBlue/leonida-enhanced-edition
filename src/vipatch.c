@@ -1458,11 +1458,18 @@ static void rc_tick(void) {
             }
         }
         rc_rd(g_base + 0xDCDBCB0u, &ped, 8);
-        /* inject mode: a game where Custom (the hidden station) is already unlocked has 23 wheel stations */
-        if (!obj || count != 141 || (wheel != 22 && !(wheel == 23 && ri_wanted())) || !ped || obj != g_rc_obj) { g_rc_obj = obj; g_rc_stable = 0; return; }
+        /* inject mode: any list that stayed the same (count and wheel) for 10 s; ri_unlock finds the hidden station by
+           its hash. The exact 141 / 22 (or 23 with Custom already unlocked) would never start Custom in a game where the
+           story has unlocked another station (The Vault starts locked; 117 of the 141 are hidden). The clone mode keeps
+           its exact check. */
+        static uint32_t last_count, last_wheel;
+        int same = count == last_count && wheel == last_wheel;
+        last_count = count; last_wheel = wheel;
+        int ready = ri_wanted() ? count >= 1 && count <= 256 && wheel >= 1 && wheel <= count && same : count == 141 && wheel == 22;
+        if (!obj || !ready || !ped || obj != g_rc_obj) { g_rc_obj = obj; g_rc_stable = 0; return; }
         if (++g_rc_stable < 10) return;
         if (!music_present()) { lg("Radio: no music, Custom station not added"); g_rc_state = -1; return; }
-        if (ri_wanted()) { lg("Radio: radio list stable (141 / 22): inject mode, hidden station unlock (no clone)"); ri_unlock(obj); g_rc_state = 2; g_rc_play = 0; return; }
+        if (ri_wanted()) { lg("Radio: radio list stable (%u / %u): inject mode, hidden station unlock (no clone)", count, wheel); ri_unlock(obj); g_rc_state = 2; g_rc_play = 0; return; }
         lg("Radio: radio list stable (141 / 22): radiocustom add");
         g_rc_state = 1; rc_launch("add");
         return;
