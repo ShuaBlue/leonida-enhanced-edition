@@ -2317,6 +2317,29 @@ static int ic_site_hook(void) {
     if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, IC_NAMES_JMP, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
     return phys_rw(g_base + CAP_SITE, hj, 8, 1);
 }
+/* No text lookup within 10 s of a request (#276: seen after a game restart, the hook then gave up for the whole game).
+   The site goes back to the names jump and the request block stays as it is; while the radio wheel is open (it asks for
+   text) the site is hooked again, at most 3 times per step. A request a game thread has taken (req = step + 1) is waited
+   for, never written again. Anything else: The Vault icon, as before. */
+static int g_ic_wait, g_ic_retries;           /* site back, waiting for the radio wheel; re-hooks of this step */
+static void ic_lookup_wait(uint32_t step) {    /* step = the request: 1 image, 3 texture */
+    int64_t now = now_ms(); uint32_t req = 0; const char *what = step == 1 ? "image" : "texture";
+    if (!g_ic_wait && now - g_ic_t <= 10000) return;
+    if (phys_rw(g_base + RI_IC, &req, 4, 0)) req = 0;
+    if (g_ic_wait) {
+        if (req == step + 1) { g_ic_wait = 0; g_ic_t = now; return; }   /* taken just as the site went back */
+        if (req == step && g_ic_retries < 3) {
+            if (!g_rw_cb) return;
+            if (!ic_site_hook()) { g_ic_wait = 0; g_ic_t = now; lg("Radio icon: radio wheel open: asking again for the %s (%d of 3)", what, ++g_ic_retries); return; }
+        }
+    } else if (req == step && g_ic_retries < 3) {
+        ic_site_back(); g_ic_wait = 1;
+        lg("Radio icon: no text lookup in 10 s (%s step): asking again when the radio wheel is open", what);
+        return;
+    }
+    ic_site_back(); g_ic = -1; g_ic_wait = 0;
+    lg("Radio icon: no text lookup for the %s (request %u, %d retries): The Vault icon stays", what, req, g_ic_retries);
+}
 static uint64_t ic_tm(void) {                 /* the UI texture manager (checked by its vtable) */
     static const uint32_t hals[2] = { RI_HAL_A, RI_HAL_B };
     for (int i = 0; i < 2; i++) {
@@ -2400,6 +2423,7 @@ static const uint8_t *fic_pixels(int k) {     /* folder k's cover, else the VI i
 static void ri_icon(void) {
     if (!RI_OWN_ICON) return;
     if (g_ic < 0 || !g_ri_iconkey || g_rc_cap == 1) return;   /* the name capture owns the site until it is done */
+    if (g_ic == 0) { g_ic_wait = 0; g_ic_retries = 0; }
     if (g_ic == 0 && !g_fic_i && !g_fic_loaded) fic_load();
     if (g_ic == 0 && g_fic_i) {               /* next folder's picture: same steps, fresh request block */
         uint64_t ic[5] = { 1, 0, 0, 0, 0 };
@@ -2439,10 +2463,8 @@ static void ri_icon(void) {
     if (g_ic == 1) {
         uint32_t done = 0; uint64_t img = 0;
         phys_rw(g_base + RI_IC + 4, &done, 4, 0);
-        if (!done) {
-            if (now_ms() - g_ic_t > 10000) { ic_site_back(); g_ic = -1; lg("Radio icon: no text lookup in 10 s: The Vault icon stays"); }
-            return;
-        }
+        if (!done) { ic_lookup_wait(1); return; }
+        g_ic_wait = 0; g_ic_retries = 0;             /* the texture step has its own 3 */
         ic_site_back();
         g_ic = -1;
         phys_rw(g_base + RI_IC + 8, &img, 8, 0);
@@ -2479,12 +2501,11 @@ static void ri_icon(void) {
     if (g_ic == 3) {
         uint32_t done = 0; uint64_t tex = 0;
         phys_rw(g_base + RI_IC + 4, &done, 4, 0);
-        if (done >= 2) ic_site_back();
+        if (done >= 2) { ic_site_back(); if (g_ic_wait) { g_ic_wait = 0; g_ic_t = now_ms(); } }   /* taken while we waited */
         if (done == 4) { g_ic = -1; lg("Radio icon: helper thread did not start: The Vault icon stays"); return; }
         if (done != 3) {
-            int64_t el = now_ms() - g_ic_t;
-            if (done < 2 && el > 10000) { ic_site_back(); g_ic = -1; lg("Radio icon: no text lookup in 10 s (texture step): The Vault icon stays"); }
-            else if (done == 2 && el > 15000) { g_ic = -1; lg("Radio icon: texture not made in 15 s (render thread did not serve it): The Vault icon stays"); }
+            if (done < 2) ic_lookup_wait(3);
+            else if (done == 2 && now_ms() - g_ic_t > 15000) { g_ic = -1; lg("Radio icon: texture not made in 15 s (render thread did not serve it): The Vault icon stays"); }
             return;
         }
         g_ic = -1;
@@ -3215,6 +3236,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
+    g_ic_wait = 0; g_ic_retries = 0;
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset();
