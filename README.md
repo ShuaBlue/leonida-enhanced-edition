@@ -34,21 +34,13 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Weather fix**: on version 01.002.001 the weather gets stuck on sunny days (a game bug). This brings back rain, storms, hurricanes, fog and the four seasons.
 
-- **Weather fix Classic**: the first Weather fix. Rain, storms, fog and all seasons come back, without following the story chapters. Use this **or** Weather fix, not both.
-
 - **Rain fix (payload only)**: on 01.002.001 the rain days of the seasons and the Shower weather show sun or a few clouds and no rain, even when the forecast or the weather menu says rain. The payload gives those weather types rain clouds, so rain falls at the strength the game sets for each of them (light showers to heavy rain). Works with or without the Weather fix; the game still decides when it rains.
-
-- **Uncensored Experimental Patch**: Australia/New Zealand version Restores the removed items and their stamina boost.
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
 
 - **First person**: press **R3** + **D-pad Right** to switch between first and third person. FOV can be change using the Unlock hidden settings patch.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
-
-- **Mandy replaces Lucia**: Lucia becomes Mandy, with her own face, body and outfits. Works in a new game and on loaded saves: on a save, Lucia's saved look turns into Mandy a few seconds after loading.
-
-- **Vicky replaces Lucia**: Lucia becomes Vicky, with her own face and default outfit. Just a model swap, expect bugs. Works in a new game and on loaded saves: on a save, Lucia's saved look turns into Vicky a few seconds after loading.
 
 - **Custom radio (payload only)**: a new **Custom** station in the radio wheel that plays **your own music**. Put **MP3, FLAC, OGG or WAV** files in `/data/vi-patch/radio/` or in a folder called `radio` on a USB drive. In a car, open the radio wheel and pick **Custom** (the [VI icon](https://github.com/ZiZc3/VI-Patch/blob/main/src/icon/custom-icon-flat.png)).
   - **Folders:** make folders inside `radio`, one per playlist (up to 16). Each one shows its own name and picture in the wheel (put a `cover.png` or `cover.jpg` in the folder).
@@ -60,17 +52,9 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Third person FOV (payload only)**: a wider or closer third-person view, set in `/data/vi-patch/fov.txt` and can be changed while you play.
 
-- **No clothing**: hold **D-pad Down** and press **R3** to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
-
 - **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
 
 - **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default). The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
-
-- **Gore dead bodies**: now you can shoot off heads, arms and legs of dead bodies too.
-
-- **Dismemberment**: shoot off heads, arms and legs. Pick how often: 25%, 50% or 100% (100% = one shot). In the payload it is the **Dismemberment** slider (0-100) in the **VI-PATCH** tab → **Gore**.
-
-- **Explosion dismemberment**: every explosion near a person blows arms, legs and heads off, on living people and on dead bodies (rockets, grenades, cars blowing up). Works together with Gore dead bodies.
 
 - **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
 
@@ -146,9 +130,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > No Motion Blur=0
 > No Bloom=0
 > No Camera Shake=0
-> Gore dead bodies=0
 > No criminal profile=0
-> Explosion dismemberment=0
 > Offline Store notice=0
 > Allow recording everywhere=0
 > Freecam=0
@@ -156,13 +138,8 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Custom radio=0
 > Skip intro logos=0
 > Weather fix=1
-> Weather fix Classic=0
 > Rain fix=1
-> No clothing=0
-> Mandy replaces Lucia=0
-> Vicky replaces Lucia=0
 > Close game fix=0
-> Uncensored=0
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
 > No Dark Edges=0
@@ -197,7 +174,7 @@ Install and update the payload from **[PS5 Payload Manager](https://github.com/i
 - **[HSgod](https://github.com/HSgod/ps5-fpsunlocker-gta6)**: research on the 30 FPS cap and the render resolution, and the 120 Hz route
 - **[OverkillLabs3](https://github.com/OverkillLabs3)**: the research and patch behind No Dark Edges
 - **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)**: the projection method used by the FOV patch
-- **[SoftCastleCode](https://github.com/SoftCastleCode)**: the Freecam, the no clothing fix and the Color filter, Mandy / Vicky on loaded saves
+- **[SoftCastleCode](https://github.com/SoftCastleCode)**: the Freecam, the own memory block and the Color filter
 - **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing used by the payload
 - **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis**: the MP3, FLAC, WAV and OGG decoders of Custom radio (public domain)
 - **[Gyro4All](https://github.com/gfgerard/Gyro4All)** by gfgerard: the camera method behind Gyro aim (MIT)

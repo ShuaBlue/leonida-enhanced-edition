@@ -163,14 +163,13 @@ static void load_config(int n) {
                        "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
-                       "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
+                       "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
-                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
                        "# the network error, and the Store dot is hidden. For offline play only.\n"
                        "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
@@ -192,6 +191,9 @@ static void load_config(int n) {
         while (e >= k && (*e == ' ' || *e == '\t')) *e-- = 0;
         int i;
         if (!strcasecmp(k, "No Dynamic Gradient")) k = "No Dark Edges";   /* old name from 1.6 test builds */
+        if (!strcasecmp(k, "No clothing") || !strcasecmp(k, "Mandy replaces Lucia") || !strcasecmp(k, "Vicky replaces Lucia") ||
+            !strcasecmp(k, "Weather fix Classic") || !strcasecmp(k, "Uncensored") || !strcasecmp(k, "Gore dead bodies") ||
+            !strcasecmp(k, "Explosion dismemberment")) { lg("config: '%s' is not part of Leonida Enhanced: ignored", k); continue; }
         for (i = 0; i < n; i++) if (!strcasecmp(k, GROUPS[i].name)) { g_on[i] = atoi(eq + 1) != 0; seen[i] = 1; break; }
         if (i == n) lg("config: unknown patch '%s'", k);
     }
@@ -566,12 +568,10 @@ static const struct vtog TOG[] = {
     { OWNTOG_TITLE_1, "vip_no_dark_edges", OWNTOG_VAL_1, gD, 5, NULL, 0, "No Dark Edges", 0 },
     { OWNTOG_TITLE_2, "vip_no_dof",        OWNTOG_VAL_2, g4, 1, NULL, 0, "No depth of field", 0 },
     { OWNTOG_TITLE_3, "vip_no_lens_flare", OWNTOG_VAL_3, gL, 3, NULL, 0, "No lens flare", 0 },
-    { OWNTOG_TITLE_4, "vip_uncensored",    OWNTOG_VAL_4, gU, 1, NULL, 0, "Uncensored", 0 },
     { OWNTOG_TITLE_7, "vip_no_motion_blur", OWNTOG_VAL_7, gMB, 2, NULL, 0, "No Motion Blur", 0 },
     { OWNTOG_TITLE_8, "vip_no_bloom",       OWNTOG_VAL_8, gNB, 2, NULL, 0, "No Bloom", 0 },
     { OWNTOG_TITLE_17, "vip_no_cam_shake",  OWNTOG_VAL_17, gCS, 3, NULL, 0, "No Camera Shake", 0 },
     { OWNTOG_TITLE_11, "vip_gyro",         OWNTOG_VAL_11, gGY + 1, 5, NULL, 0, "Gyro aim", 0 },   /* code + site only (constants: gy_tick) */
-    { OWNTOG_TITLE_21, "vip_gore_dead",    OWNTOG_VAL_21, gGD, 1, NULL, 0, "Gore dead bodies", 0 },   /* 1.9.4, GORE.md */
     { OWNTOG_TITLE_6, "vip_skip_logos",    OWNTOG_VAL_6, g5, 2, NULL, 0, "Skip intro logos", 1 },   /* start only: saved to vipatch.txt */
 };
 #define NTOG (int)(sizeof TOG / sizeof TOG[0])
@@ -750,49 +750,6 @@ static void fpfov_tick(void) {
     fpfov_log("set", v);
     if (v) notify("First person FOV %u%%", 30 + 5 * v); else notify("First person FOV off (game setting)");
 }
-/* ---- VI-PATCH > Gore > "Dismemberment" (own uint row 0..100, 1.9.4, GORE.md / issue #170). 0 = game default (gDM out).
-   1..100 = the bullet cut chance is at least v %: dm_tick writes v / 100 into DM_CH (own block, read by the gDM cave) and puts
-   gDM in (cave, whole arm / leg filter off, roll site). 100 = every limb / head hit cuts. Payload only (own block): the row
-   waits until the block is made. The value is kept in /data/vi-patch/dismrow.txt (no file = 0) and put back at first sight. */
-#define DM_CH    0xE803038u
-#define DM_FILE  DIR_ "/dismrow.txt"
-static int g_dm_last = -1;
-static uint32_t dm_saved(void) {
-    FILE *m = fopen(DM_FILE, "r"); int s = 0;
-    if (m) { if (fscanf(m, "%d", &s) != 1) s = 0; fclose(m); }
-    return s < 0 || s > 100 ? 0u : (uint32_t)s;
-}
-static int dm_apply(uint32_t v) {
-    int st = lines_state(gDM, 3);
-    float f = (float)v / 100.0f;
-    if (v) {
-        if (phys_rw(g_base + DM_CH, &f, 4, 1)) return -1;              /* chance first, then the cave / jump */
-        return st == S_DONE ? 0 : st == S_ORIG ? lines_write(gDM, 3, 1) : -1;
-    }
-    int r = st == S_ORIG ? 0 : st == S_DONE ? lines_write(gDM, 3, 0) : -1;
-    phys_rw(g_base + DM_CH, &f, 4, 1);
-    return r;
-}
-static void dm_tick(void) {
-    if (!g_game || !g_own || !row_here(OWNTOG_TITLE_22, joaat_l("vip_dismember"))) { if (!g_game) g_dm_last = -1; return; }
-    uint32_t v = 0;
-    if (g_dm_last < 0) {                                       /* first sight this launch: the saved value into the row */
-        v = dm_saved();
-        if (phys_rw(g_base + OWNTOG_VAL_22, &v, 4, 1)) return;
-        g_dm_last = (int)v;
-        int r = dm_apply(v);
-        lg("Dismemberment row: restored %u%%%s", v, r ? " (FAILED: bytes not as expected)" : "");
-        return;
-    }
-    if (phys_rw(g_base + OWNTOG_VAL_22, &v, 4, 0)) return;
-    if (v > 100) { v = 100; phys_rw(g_base + OWNTOG_VAL_22, &v, 4, 1); }
-    if ((int)v == g_dm_last) return;
-    g_dm_last = (int)v;
-    FILE *m = fopen(DM_FILE, "w"); if (m) { fprintf(m, "%u\n", v); fclose(m); }
-    int r = dm_apply(v);
-    lg("Dismemberment row: %u%%%s", v, r ? " (FAILED: bytes not as expected)" : "");
-    if (!r) { if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (game default)"); }
-}
 /* ---- Offline Store notice (gSN, asm/store_notice.asm): the text of the game's network box after a Store selection.
    /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_tick writes it to
    ST_TEXT as one string with the game's line break "~n~" before the group goes in, and again whenever the file
@@ -942,107 +899,6 @@ static void hz_install(pid_t pid) {
     }
     if (phys_rw(base + HZ_GOT, &cave, 8, 1) || phys_rw(base + HZ_GOT, &chk, 8, 0) || chk != cave) { lg("120 Hz: GOT write failed"); return; }
     lg("120 Hz: Open hooked before the game opened VideoOut (open %llx isp %llx cfg %llx)", (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
-}
-/* ---- ShellCore HFR: port of PS Patch System (illusionyy, Apache-2.0): patch/patch_shellcore.c patchShellcore() +
-   patchGetAppInfoSfo(), host/shellcode/shellcore_attribute.cpp enableHFR(), shared/shellcore_attr.h, shared/dynlib.h.
-   Without it SceShellUI puts the app back to its default 60 Hz mode right after the game's ConfigureOutput(15):
-   ShellCore's app info must say the app allows HFR / VRR. PS Patch System does it for every app; here only PPSA38500.
-   Same steps: stop SceShellCore, make its main module RWX, use its .eh_frame as code cave, redirect the GetAppInfo call
-   (found with PS Patch System's ps5 patterns) to a hook that calls the original then sets ATTRIBUTE3 kHFR | kVRR.
-   Lasts until reboot. Hook source: runs/hz120/hfr.asm. */
-typedef struct {                       /* shared/dynlib.h dynlib_obj_t (PS5) */
-    unsigned long next, path, unknown0[2]; unsigned int refcount; unsigned long handle;
-    unsigned long mapbase, mapsize, textsize, database, datasize, unknown1, unknown1size, entry, unknown2, vaddrbase;
-    unsigned int tlsindex; unsigned long tlsinit, tlsinitsize, tlssize, tlsoffset, tlsalign, pltgot, unknown3[6], init, fini;
-    unsigned long eh_frame_hdr, eh_frame_hdr_size, eh_frame, eh_frame_size; int status, flags;
-    unsigned long unknown4[5], dynsec, unknown5[6];
-} sc_obj_t;
-static int sc_dynlib_obj(pid_t pid, unsigned long handle, sc_obj_t *o) {   /* shared/dynlib.c: proc + 0x3e8 = object list */
-    intptr_t kproc = kernel_get_proc(pid); unsigned long k = 0;
-    if (!kproc || kernel_copyout(kproc + 0x3e8, &k, 8) < 0) return -1;
-    for (int n = 0; k && n < 512; n++) {
-        if (kernel_copyout((intptr_t)k, o, sizeof *o) < 0) return -1;
-        if (o->handle == handle) return 0;
-        k = o->next;
-    }
-    return -1;
-}
-static int sc_match(const uint8_t *m, const char *pat) {      /* "e8 ? ? ..." , ? = any byte */
-    for (const char *p = pat; *p; ) {
-        while (*p == ' ') p++;
-        if (!*p) break;
-        if (*p == '?') { p++; m++; continue; }
-        unsigned v; if (sscanf(p, "%2x", &v) != 1 || *m != (uint8_t)v) return 0;
-        p += 2; m++;
-    }
-    return 1;
-}
-static uintptr_t sc_scan(pid_t pid, uintptr_t start, size_t size, const char *pat, size_t off) {   /* memory.c pid_chunk_scan */
-    static uint8_t mem[8192];
-    size_t plen = 0;
-    for (const char *p = pat; *p; p++) if (*p != ' ' && (p == pat || p[-1] == ' ')) plen++;
-    for (size_t i = 0; i + sizeof mem <= size; i += sizeof mem) {
-        if (kernel_proc_copyout(pid, (intptr_t)(start + i), mem, sizeof mem)) continue;
-        for (size_t j = 0; j + plen <= sizeof mem; j++) if (sc_match(mem + j, pat)) return start + i + j + off;
-    }
-    return 0;
-}
-static const uint8_t HFR4[] = { 0x53, 0x41, 0x54, 0x41, 0x55, 0x48, 0x89, 0xfb, 0x49, 0x89, 0xcc, 0x48, 0xb8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0xff, 0xd0, 0x41, 0x89, 0xc5, 0x48, 0x85, 0xdb, 0x74, 0x27, 0x4d, 0x85, 0xe4, 0x74, 0x22, 0x48, 0xb8, 0x50, 0x50, 0x53, 0x41, 0x33, 0x38, 0x35, 0x30, 0x48, 0x39, 0x03, 0x75, 0x13, 0x66, 0x83, 0x7b, 0x08, 0x30, 0x75, 0x0c, 0x41, 0x81, 0x8c, 0x24, 0xef, 0xbe, 0xad, 0x7e, 0x40, 0x00, 0x04, 0x00, 0x44, 0x89, 0xe8, 0x41, 0x5d, 0x41, 0x5c, 0x5b, 0xc3 };   /* GetAppInfo(title, p2, p3, pInfo): fw 9.00+ */
-static const uint8_t HFR3[] = { 0x53, 0x41, 0x54, 0x41, 0x55, 0x48, 0x89, 0xfb, 0x49, 0x89, 0xd4, 0x48, 0xb8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0xff, 0xd0, 0x41, 0x89, 0xc5, 0x48, 0x85, 0xdb, 0x74, 0x27, 0x4d, 0x85, 0xe4, 0x74, 0x22, 0x48, 0xb8, 0x50, 0x50, 0x53, 0x41, 0x33, 0x38, 0x35, 0x30, 0x48, 0x39, 0x03, 0x75, 0x13, 0x66, 0x83, 0x7b, 0x08, 0x30, 0x75, 0x0c, 0x41, 0x81, 0x8c, 0x24, 0xef, 0xbe, 0xad, 0x7e, 0x40, 0x00, 0x04, 0x00, 0x44, 0x89, 0xe8, 0x41, 0x5d, 0x41, 0x5c, 0x5b, 0xc3 };   /* GetAppInfo(title, p2, pInfo) */
-static void hfr_shellcore(void) {
-    static const struct { const char *pat; size_t off; } PAT[] = {    /* patch_shellcore.c ps5_patterns */
-        { "e8 ? ? ? ? 48 8b 85 ? ? ? ? 4c 89 ? ? 89 ? 48 8b 70 10 e8 ? ? ? ?", 22 },             /* 4.00-6.00 & 8.00 */
-        { "49 8b 76 10 4c 89 ef 4c 89 e2 e8 ? ? ? ? 85 c0 0f 89", 10 },                          /* 7.00 */
-        { "48 8b 85 ? ? ? ? 48 8d 75 ? 4c 89 ef 4c 89 ? 48 8b 50 10 e8 ? ? ? ? 41 89 ?", 21 },   /* 9.00+ - 10.00+ */
-        { "49 8b 55 10 48 8b bd ? ? ? ? 48 8d 75 ? 4c 89 e1 e8 ? ? ? ? 41 89 c6", 18 },          /* 11.00+ */
-        { "49 8b 55 10 48 8b bd ? ? ? ? 48 8b 8d ? ? ? ? 48 8d 75 ? e8 ? ? ? ? 41 89 c6", 22 },  /* 12.00+ */
-    };
-    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }; size_t sz = 0; uint8_t *buf, *p; pid_t sc = -1;
-    if (sysctl(mib, 4, NULL, &sz, NULL, 0) || !(buf = malloc(sz))) return;
-    if (!sysctl(mib, 4, buf, &sz, NULL, 0))
-        for (p = buf; p < buf + sz;) {
-            struct kinfo_proc *ki = (struct kinfo_proc *)p;
-            if (ki->ki_structsize <= 0) break;
-            p += ki->ki_structsize;
-            if (!strcmp(ki->ki_comm, "SceShellCore")) { sc = ki->ki_pid; break; }
-        }
-    free(buf);
-    if (sc < 0) { lg("HFR: SceShellCore not found"); return; }
-    sc_obj_t o; memset(&o, 0, sizeof o);
-    if (sc_dynlib_obj(sc, 0, &o) || !o.mapbase || !o.mapsize || !o.eh_frame || o.eh_frame_size < 0x100) { lg("HFR: ShellCore module info not read"); return; }
-    uint32_t fw = kernel_get_fw_version() >> 16;                     /* shellcore_attribute.cpp get_ps5_attr() */
-    uint32_t attr = (fw >= 0x100 && fw <= 0x1060) ? 0x26c : (fw >= 0x1100 && fw <= 0x1300) ? 0x1f4 : 0x214;
-    if (kill(sc, SIGSTOP)) { lg("HFR: could not stop SceShellCore"); return; }
-    int prot = kernel_mprotect(sc, (intptr_t)o.mapbase, o.mapsize, 7);   /* PROT_READ | PROT_WRITE | PROT_EXEC, like patchShellcore() */
-    uintptr_t site = 0; int idx = -1;
-    for (int i = 0; i < (int)(sizeof PAT / sizeof PAT[0]) && !site; i++) if ((site = sc_scan(sc, o.mapbase, o.mapsize, PAT[i].pat, PAT[i].off))) idx = i;
-    uint8_t c[5] = { 0 }; int32_t rel = 0;
-    if (!site || kernel_proc_copyout(sc, (intptr_t)site, c, 5) || c[0] != 0xe8) {
-        lg("HFR: GetAppInfo call not found (mprotect %d, site %llx) - nothing written", prot, (unsigned long long)site);
-        kill(sc, SIGCONT); return;
-    }
-    memcpy(&rel, c + 1, 4);
-    uintptr_t orig = site + 5 + (intptr_t)rel, ehe = o.eh_frame + o.eh_frame_size;
-    if (orig >= o.eh_frame && orig < ehe) { lg("HFR: GetAppInfo call already hooked (PS Patch System or earlier run): left alone"); kill(sc, SIGCONT); return; }
-    if (orig < o.mapbase || orig >= o.mapbase + o.mapsize) { lg("HFR: GetAppInfo call goes outside ShellCore (%llx): other tool, left alone", (unsigned long long)orig); kill(sc, SIGCONT); return; }
-    int is_new = idx > 1;                                            /* patchGetAppInfoSfo: is_new_fw_ps5 = idx > 1 -> Hook2 (pInfo = arg 4) */
-    uint8_t cave[sizeof HFR4]; memcpy(cave, is_new ? HFR4 : HFR3, sizeof cave);
-    uint64_t o64 = orig; uint32_t a3 = attr + 8;                     /* struct attr: ATTRIBUTE3 is the third u32 */
-    memcpy(cave + 13, &o64, 8); memcpy(cave + 62, &a3, 4);
-    uintptr_t at = (ehe - 0x80) & ~(uintptr_t)0xf;                   /* end of .eh_frame (PS Patch System's own frame starts at the beginning) */
-    int64_t d = (int64_t)at - (int64_t)(site + 5);
-    uint8_t chk[sizeof cave];
-    if (at < o.eh_frame || d > 0x7fffffff || d < -0x80000000LL || kernel_proc_copyin(sc, cave, (intptr_t)at, sizeof cave) ||
-        kernel_proc_copyout(sc, (intptr_t)at, chk, sizeof chk) || memcmp(chk, cave, sizeof cave)) {
-        lg("HFR: cave write failed at %llx", (unsigned long long)at); kill(sc, SIGCONT); return;
-    }
-    int32_t nrel = (int32_t)d, back = 0;
-    if (kernel_proc_copyin(sc, &nrel, (intptr_t)(site + 1), 4) || kernel_proc_copyout(sc, (intptr_t)(site + 1), &back, 4) || back != nrel) {
-        lg("HFR: call write failed at %llx", (unsigned long long)site); kill(sc, SIGCONT); return;
-    }
-    kill(sc, SIGCONT);
-    lg("HFR: ShellCore GetAppInfo hooked (pattern %d, site %llx, orig %llx, cave %llx, attr 0x%x, fw %x, mprotect %d)",
-       idx, (unsigned long long)site, (unsigned long long)orig, (unsigned long long)at, attr, fw, prot);
 }
 /* 120 Hz + 60 FPS pacing (issue #111: flicker on a PS5 Pro): with frame lock auto the game shows each frame for
    60 / fps refreshes (0x44A326D, clamp 1..4; two more copies). Our 60 FPS sets fps = 60, so at 120 Hz that is 1 refresh
@@ -3076,7 +2932,6 @@ static void own_tick(void) {
 static void fov_tick(void) {
     int t, p;
     fpfov_tick();                            /* VI-PATCH > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
-    dm_tick();                               /* VI-PATCH > Gore > Dismemberment row (1.9.4) */
     store_tick();                            /* Offline Store notice: store.txt edits, log */
     radvol_tick();                           /* VI-PATCH > Experimental > Radio Volume row -> player "vol N" */
     fov_read(&t, &p);
@@ -3208,7 +3063,6 @@ int main(void) {
     for (int i = 0; i < ng; i++) if (!strcmp(GROUPS[i].name, "FOV")) fovg = &GROUPS[i];
     load_config(ng);
     for (int i = 0; i < ng; i++) lg("%s=%d", GROUPS[i].name, g_on[i]);
-    if (hz_wanted() && !access(DIR_ "/hfr_shellcore.on", F_OK)) hfr_shellcore();   /* ShellCore HFR port: opt-in only (file hfr_shellcore.on) */       /* 120 Hz: let ShellCore keep the app's 120 Hz mode (PS Patch System port) */
     int ft, fp; fov_read(&ft, &fp);          /* writes a default fov.txt if there is none */
     lg("fov.txt: %d%% / %d%%", ft, fp);
     player_start();                          /* radio player (own process), when music exists */
