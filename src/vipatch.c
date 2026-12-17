@@ -248,15 +248,41 @@ static int hexb(const char *h, uint8_t *o, int max) {
     return n;
 }
 enum { S_ORIG, S_DONE, S_MIXED, S_FAIL };
+/* The LEONIDA tab's tables: read-only part (row records, strings, lists) in the zero tail of the read-only segment,
+   and its menu objects in the bss tail. */
+#define TAB_LO      0x9EC8EC0u
+#define TAB_HI      0x9ECC000u
+#define BSS_TAIL_LO 0xE7C54E8u   /* caves:ignore: bounds of the bss tail, compared against only */
+#define BSS_TAIL_HI 0xE7C8000u   /* caves:ignore */
+/* A tab line in the bss tail is one of the menu objects (104 B: list links, the game's item vtable, two pointers into
+   our row records) or a pointer list of them. The game links them into its settings menu, so it may write their other
+   fields once the tab is used. Such a line is ours when every 8-byte word that our bytes set to a pointer into our own
+   areas (tab tables or bss tail) still holds it; another mod's data never carries those. Only for the tab group, whose
+   lines are written with eboot base 0x400000 (patch_game refuses any other). */
+static int tab_obj_ours(const struct pline *l, const uint8_t *cur, const uint8_t *nw) {
+    if (l->rva < BSS_TAIL_LO || l->rva + l->n > BSS_TAIL_HI) return 0;
+    int sig = 0;
+    for (uint32_t o = 0; o + 8 <= l->n; o += 8) {
+        uint64_t v, c; memcpy(&v, nw + o, 8); memcpy(&c, cur + o, 8);
+        uint64_t r = v - 0x400000u;
+        if (v < 0x400000u || !((r >= TAB_LO && r < TAB_HI) || (r >= BSS_TAIL_LO && r < BSS_TAIL_HI))) continue;
+        if (c != v) return 0;
+        sig++;
+    }
+    return sig > 0;
+}
+static uint32_t g_odd_rva;    /* group_state: first line neither original nor ours (log of a mixed group) */
 static int group_state(uint64_t base, const struct pgroup *g) {
     int orig = 0, done = 0;
+    g_odd_rva = 0;
     for (int i = 0; i < g->n; i++) {
         static uint8_t cur[2048], o[2048], nw[2048];
         const struct pline *l = &g->l[i];
         hexb(l->orig, o, sizeof o); hexb(l->new_, nw, sizeof nw);
         if (phys_rw(base + l->rva, cur, l->n, 0)) return S_FAIL;
         if (!memcmp(cur, o, l->n)) orig++;
-        else if (!memcmp(cur, nw, l->n)) done++;
+        else if (!memcmp(cur, nw, l->n) || (g->l == g_names && tab_obj_ours(l, cur, nw))) done++;
+        else if (!g_odd_rva) g_odd_rva = l->rva;
     }
     return orig == g->n ? S_ORIG : done == g->n ? S_DONE : S_MIXED;
 }
@@ -3452,8 +3478,6 @@ static pid_t wait_game(void) {
    tab_area: 0 = empty or ours, 1 = foreign (first foreign rva and byte in *at, *byte), 2 = foreign but the row
    records carry the tab's own signature (feedc8f2feedc8f2) where ours start: VI-Patch's tab or an older Leonida
    Enhanced one (payload swapped mid-game, or the XML "Unlock hidden settings"), -1 = not readable (yet). */
-#define TAB_LO 0x9EC8EC0u
-#define TAB_HI 0x9ECC000u
 #define FOV_D_LO 0x9EC9F00u
 #define FOV_D_HI 0x9EC9F18u
 static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
@@ -3561,7 +3585,12 @@ static uint64_t patch_game(pid_t pid, int n) {
             }
             if (ta < 0) { lg("%s: SKIPPED (the LEONIDA tab's memory is not readable)", g->name); skipped++; continue; }
         }
-        if (st[i] != S_ORIG) { lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]); skipped++; continue; }
+        if (st[i] != S_ORIG) {
+            if (st[i] == S_MIXED && group_state(base, g) == S_MIXED && g_odd_rva)
+                lg("%s: SKIPPED (bytes are not 01.002.001 originals, state 2: rva %x is neither original nor ours)", g->name, g_odd_rva);
+            else lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]);
+            skipped++; continue;
+        }
         if (apply_group(base, g)) { skipped++; continue; }
         lg("%s: applied", g->name); ok++;
         if (g->l == gNB) {                     /* No Bloom alone needs No lens flare's force line (shared) */
