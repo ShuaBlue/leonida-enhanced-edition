@@ -63,7 +63,7 @@ org CAVE
 %define ST_NPAD   0x08          ; u32 H_PAD hits
 %define ST_NCAM   0x0C          ; u32 H_CAM hits
 %define ST_NCAMON 0x10          ; u32 H_CAM hits while on
-%define ST_SUPP   0x14          ; u32 hide input until R3 / Left are released (after switching off)
+%define ST_SUPP   0x14          ; u32 buttons held when it switched off: each stays hidden until released
 %define ST_YAW    0x18
 %define ST_PITCH  0x1C
 %define ST_POS    0x20          ; x y z (w unused)
@@ -97,17 +97,29 @@ pad_hook:
         je      .run                            ; still held from before
         xor     dword [rsi+ST_ON], 1
         inc     dword [rsi+ST_NTOG]
-        mov     dword [rsi+ST_SUPP], 1
+        mov     [rsi+ST_SUPP], r8d              ; everything held now (R3, Left and any other button)
         cmp     dword [rsi+ST_ON], 0
         je      .run
         call    init_from_game
 .run:   cmp     dword [rsi+ST_ON], 0
         jne     .on
-        cmp     dword [rsi+ST_SUPP], 0
-        je      .out
-        test    r8d, B_TOGGLE
-        jnz     .hide
-        mov     dword [rsi+ST_SUPP], 0
+        ; Off: a button held since freecam switched off stays hidden until it is released. The game saw none of
+        ; them while freecam was on, so showing one now would be a new press: a touchpad held through freecam
+        ; opened the pause menu map on the way out (console test 1, Remote Play reported the touchpad held).
+        mov     eax, [rsi+ST_SUPP]
+        and     eax, r8d                        ; of those, still held
+        mov     [rsi+ST_SUPP], eax
+        jz      .out
+        mov     edx, eax
+        not     edx
+        and     [rdi+0x30], edx                 ; their held bits
+        xor     ecx, ecx
+.sup:   bt      eax, ecx
+        jnc     .sup2
+        mov     dword [rdi+0x48+rcx*4], 0       ; and their analog value (bits 0..15)
+.sup2:  inc     ecx
+        cmp     ecx, 16
+        jb      .sup
         jmp     .out
 .on:    call    update
 .hide:  mov     dword [rdi+0x30], 0
