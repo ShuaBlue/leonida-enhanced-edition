@@ -1,0 +1,25 @@
+# Checks on every push and pull request: the cave map (no SDK or generated headers needed) and the host tests.
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cave map
+        run: python3 -B src/check_caves.py
+
+      - name: Host tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc src/tests/test_label_text.c -o "$RUNNER_TEMP/test_label_text"
+          "$RUNNER_TEMP/test_label_text"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc src/tests/test_radio_scan.c -o "$RUNNER_TEMP/test_radio_scan"
+          "$RUNNER_TEMP/test_radio_scan"

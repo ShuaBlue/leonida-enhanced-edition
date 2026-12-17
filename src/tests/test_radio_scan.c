@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include "radio_scan.h"
 
-static char base[1024];
+static char base[256];
 static int fails;
 
 static void mkpath(const char *rel) {
