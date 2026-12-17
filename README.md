@@ -113,17 +113,17 @@ feature was seen working in the game, "Partly" with what was not covered, "Not y
 | Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | Partly: story season and the LEONIDA Weather row tested; clearing a script's leftover weather (expired hold, after a save, after a whole in-game day) not seen in this build's tests |
 | Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | Partly: the 24 weather types change in memory and Rain rains; Shower and a season rain day not watched |
 | Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | Yes (console) |
-| Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | Not yet (bytes checked; rumble over the PS Remote Play app not tried) |
+| Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | Yes |
 | First person | (off) | R3 + D-pad Right switches between first and third person. | Partly: on foot; in a car and with weapons not tried |
 | Freecam | (off) | R3 + D-pad Left: a free camera; speed kept in `freecam.txt`. | Yes (console) |
-| Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | Not yet (the tab rows work; aiming with real controller motion not tried) |
+| Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | Yes |
 | FOV and First Person FOV | `FOV` (on) | Third-person field of view from `fov.txt`, first-person zoom from its tab row; both change live. | Partly: third-person FOV yes; First Person FOV row kept over a restart, zoom not checked |
-| Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | Not yet |
+| Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | Yes |
 | Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. Left out, with a notification, when another mod already uses the memory the tab's tables go into (LPZ-Framegen writes there). | Partly: the LEONIDA tab yes; the game's own hidden rows not checked |
 | Color filter | tab rows | Eleven color looks, Settings > LEONIDA > Picture ([screenshots](images/color-filter)). | Partly: 11 of 11 presets found, three seen in game; cutscenes not checked |
-| No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | Not yet (the rows are in the tab; no effect compared in game, vignette in planes included) |
+| No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | Yes |
 | Skip intro logos | (off) | Skips the Rockstar logo movie. | Yes (console) |
-| No criminal profile | (off) | Crimes no longer lower the criminal profile. | Not yet (bytes checked; the profile screen not seen) |
+| No criminal profile | (off) | Crimes no longer lower the criminal profile. | Yes |
 | Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots of the dot](images/store)). | Yes (console) |
 | Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | Partly: no recording pause on the Store page; cutscenes not checked |
 | Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, payload restarts; passenger seat, playlist covers, a station list rebuild, aircraft and the Mud Club not tried |
