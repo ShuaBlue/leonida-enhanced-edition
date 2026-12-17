@@ -974,7 +974,14 @@ static void hz_install(pid_t pid) {
     if (!base || !op || !isp || !cfg || !slot) { lg("120 Hz: libSceVideoOut not ready (base %llx open %llx slot %llx)", (unsigned long long)base, (unsigned long long)op, (unsigned long long)slot); return; }
     g_base = base;
     uint64_t cave = base + HZ_CAVE;
-    if (slot == cave) { lg("120 Hz: hook already in"); return; }
+    if (slot == cave) {   /* an earlier run hooked this game (payload restart): its result says whether 120 Hz is on */
+        uint32_t stat = 0;
+        if (phys_rw(base + HZ_S + 24, &stat, 4, 0)) { lg("120 Hz: hook already in (result not readable)"); return; }
+        if (stat > 1) g_hz_off = "the display does not take 120 Hz";
+        else if (!stat && g_late) g_hz_off = "the game did not open its screen through the hook";
+        lg("120 Hz: hook already in (result %u%s%s)", stat, g_hz_off ? ": not this launch, " : "", g_hz_off ? g_hz_off : "");
+        return;
+    }
     if (slot != (uint64_t)op) { lg("120 Hz: Open slot %llx is not libSceVideoOut %llx (other tool?): not touched", (unsigned long long)slot, (unsigned long long)op); return; }
     if (g_late) {   /* the game opened its screen long ago: a hook now would not switch it (console test 1, launch B) */
         g_hz_off = "the payload started after GTA";
@@ -1066,6 +1073,7 @@ static void hz_failed(const char *why) {
 }
 static void hz_tick(void) {
     if (!hz_wanted() || g_hz_state > 2) return;
+    if (g_hz_off) { g_hz_state = 3; return; }   /* decided at game start (late load, or an earlier run's result) */
     if (g_hz_state == 2) {
         /* v5: the cave asks for 120 Hz on every sceVideoOutOpen (like HSgod's wrapper), so there is no late call any more
            (one switch). For the log: how often the game opened the screen, and the result after the last open. */
@@ -1080,7 +1088,7 @@ static void hz_tick(void) {
     uint64_t slot = 0;
     if (g_hz_state == 0) {
         if (phys_rw(g_base + HZ_GOT, &slot, 8, 0) || slot != g_base + HZ_CAVE) {
-            if (!g_hz_off) lg("120 Hz: not hooked this launch (send the payload before starting the game)");
+            lg("120 Hz: not hooked this launch (send the payload before starting the game)");
             hz_failed("not hooked this launch"); return;
         }
         g_hz_state = 1; g_hz_t0 = now_ms(); return;
