@@ -116,6 +116,9 @@ static pid_t find_gta(void) {
     free(buf);
     return found;
 }
+/* 1 while the game being patched was already running when this payload started (loaded after GTA, or restarted
+   mid-game): its code is loaded, and whatever it does at start (open the screen, mount saves) has happened */
+static int g_late;
 static uint64_t eboot_base(pid_t pid) {
     uint32_t h;
     if (kernel_dynlib_handle(pid, "eboot.bin", &h)) return 0;
@@ -3541,18 +3544,24 @@ static uint64_t patch_game(pid_t pid, int n) {
 
     int ok = 0, already = 0, skipped = 0, later = 0;
     int st[48];
-    /* wait until the code is loaded: every group either original or already patched (max 60 s) */
-    for (int t = 0; t < 3000; t++) {
-        int ready = 1;
+    /* wait until the code is loaded: every group either original or already patched (max 60 s). In a game that was
+       already running its code is loaded, so a mixed group will stay mixed: 2 s, then on (it is skipped below). */
+    int64_t w0 = now_ms(), mixed_since = -1;
+    while (now_ms() - w0 < 60000) {
+        int fail = 0, mixed = 0;
         for (int i = 0; i < n; i++) {
             if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
             st[i] = group_state(base, &GROUPS[i]);
             if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) > 0) continue;   /* another mod's or an older tab: skipped below, no wait */
-            if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
+            fail |= st[i] == S_FAIL; mixed |= st[i] == S_MIXED;
         }
-        if (ready) break;
+        if (!fail && !mixed) break;
+        if (fail || !mixed) mixed_since = -1;
+        else if (mixed_since < 0) mixed_since = now_ms();
+        else if (g_late && now_ms() - mixed_since >= 2000) break;
         usleep(20000);
     }
+    if (now_ms() - w0 >= 2000) lg("waited %lld ms for the game's code", (long long)(now_ms() - w0));
     for (int i = 0; i < n; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (!g_on[i]) continue;
@@ -3836,9 +3845,11 @@ int main(void) {
        patched again, and fov.txt is followed while the game runs */
     pid_t pid = find_gta();
     if (pid < 0) notify("ready. Start GTA VI now.");
+    g_late = pid > 0;
     for (;;) {
         if (pid < 0) {
             pid = wait_game();
+            g_late = 0;
             load_config(ng);                 /* the game just started: read settings.txt again (edited while we waited) */
             for (int i = 0; i < ng; i++) lg("now %s=%d", GROUPS[i].name, g_on[i]);
             player_restart();                /* rescan: music added / USB plugged in while we waited */
