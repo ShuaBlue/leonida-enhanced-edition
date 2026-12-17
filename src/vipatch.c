@@ -949,6 +949,7 @@ static void mb_tick(void) {
 #define HZ_S    0xE7C7E80u          /* bss: real, isp, cfg (u64), stat, r1, r2, handle (u32) */
 static int g_hz_state, g_pad_state, g_hz_arms; static int64_t g_hz_t0; static uint32_t g_hz_nre;
 static const char *g_hz_off;   /* why 120 Hz cannot come on in this launch; NULL = it can (or not known yet) */
+static const char HZ_LATE[] = "the payload started after GTA";   /* g_hz_off when the late load itself is the reason */
 static char g_late_note[256];  /* patch_game: what a load after GTA's start costs this launch (one notification) */
 static void late_note(const char *part) {
     size_t k = strlen(g_late_note);
@@ -984,7 +985,7 @@ static void hz_install(pid_t pid) {
     }
     if (slot != (uint64_t)op) { lg("120 Hz: Open slot %llx is not libSceVideoOut %llx (other tool?): not touched", (unsigned long long)slot, (unsigned long long)op); return; }
     if (g_late) {   /* the game opened its screen long ago: a hook now would not switch it (console test 1, launch B) */
-        g_hz_off = "the payload started after GTA";
+        g_hz_off = HZ_LATE;
         lg("120 Hz: not this launch: GTA had run %lld s when the payload started, so it had opened its screen"
            " already. 120 Hz comes on at the next GTA start with the payload running before it.", (long long)(gta_age_ms() / 1000));
         return;
@@ -3678,7 +3679,7 @@ static uint64_t patch_game(pid_t pid, int n) {
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
             if (uw) { lg("%s: off (an Ultrawide patch is on; they can't be used together)", g->name); continue; }
         }
-        if (g->l == gHZ && g_hz_off) { lg("%s: not this launch (%s)", g->name, g_hz_off); if (g_late) late_note("no 120 Hz"); continue; }
+        if (g->l == gHZ && g_hz_off) { lg("%s: not this launch (%s)", g->name, g_hz_off); if (g_hz_off == HZ_LATE) late_note("no 120 Hz"); continue; }
         if (!g->n) { lg("%s: later, done by the payload once the game has started (data, no code bytes)", g->name); later++; continue; }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
         if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
@@ -3687,7 +3688,7 @@ static uint64_t patch_game(pid_t pid, int n) {
         if (g->l == g40 && st[i] == S_ORIG) {   /* only once 120 Hz is on (fps40_in) */
             if (!g_hz_off) { lg("%s: later, once 120 Hz is on (at 60 Hz it would run at 20 FPS)", g->name); g_40_wait = 1; later++; continue; }
             fps40_left_out(g_hz_off);
-            if (g_late) late_note("40 FPS left out (it needs 120 Hz; the game runs at 30)");
+            if (g_hz_off == HZ_LATE) late_note("40 FPS left out (it needs 120 Hz; the game runs at 30)");
             else notify("40 FPS left out: it needs 120 Hz (%s). The game runs at 30.", g_hz_off);
             continue;
         }
