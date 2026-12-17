@@ -3669,7 +3669,7 @@ static uint64_t patch_game(pid_t pid, int n) {
                 lg("%s: came late. The game mounts its save test slot about 8 s after it starts; mounted before this byte"
                    " changed, the slot's update stays open and blocks the suspend at Close Game (SYSTEM_SUSPEND_BLOCK_TIMEOUT,"
                    " CE-108255-1). Save before closing; the next GTA start is covered.", g->name);
-                if (g_found_running) late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
+                if (g_found_running) late_note("Close Game may crash (save first)");
                 else notify("the Close game fix came %lld s after GTA started: Close Game may end in CE-108255-1, save first", (long long)(xage / 1000));
             }
             continue;
@@ -3688,7 +3688,7 @@ static uint64_t patch_game(pid_t pid, int n) {
         if (g->l == g40 && st[i] == S_ORIG) {   /* only once 120 Hz is on (fps40_in) */
             if (!g_hz_off) { lg("%s: later, once 120 Hz is on (at 60 Hz it would run at 20 FPS)", g->name); g_40_wait = 1; later++; continue; }
             fps40_left_out(g_hz_off);
-            if (g_hz_off == HZ_LATE) late_note("40 FPS left out (it needs 120 Hz; the game runs at 30)");
+            if (g_hz_off == HZ_LATE) late_note("no 40 FPS");
             else notify("40 FPS left out: it needs 120 Hz (%s). The game runs at 30.", g_hz_off);
             continue;
         }
@@ -3732,7 +3732,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     else if (!ok && already) notify("%d patches already in place (an earlier run patched this game)", already);
     else notify("%d patches applied", ok + already);
     lg("done: %d applied, %d already, %d skipped, %d later", ok, already, skipped, later);
-    if (g_late_note[0]) notify("started after GTA, so this launch: %s. Next time start GTA with the payload already running.", g_late_note);
+    if (g_late_note[0]) notify("started after GTA, so %s. See payload.log.", g_late_note);   /* the PS5 toast is short */
     return base;
 }
 
