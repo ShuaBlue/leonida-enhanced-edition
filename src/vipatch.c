@@ -21,6 +21,7 @@
  * The FOV cave (fov\fov.asm) uses the method of Kemerd / VIctory-NVIDIA-RT (GPL-3).
  */
 #include <dirent.h>
+#include <errno.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdarg.h>
@@ -407,84 +408,137 @@ static int fov_write(int t, int p) {               /* two u32 writes + read back
 static const char OL_HEX[] = "5051b801000000b903000000f00fb10d74c185055958755b50515256574150415141524153554889e54883e4f0488d3d4c6c8905be000004008b154dc18505b9125000004983c8ff4531c9ff152fc1850548890538c18505c70526c18505020000004889ec5d415b415a415941585f5e5a595883bbb005000000e90a904aff";
 static const uint8_t OL_ORIG[7] = { 0x83, 0xbb, 0xb0, 0x05, 0x00, 0x00, 0x00 };   /* cmp dword [rbx+0x5b0], 0 */
 static int g_own;                             /* 1 = the block is in this game process */
-static int g_own_pending;                     /* 1 = not made yet: own_tick waits for the game to finish starting */
+static int g_own_pending;                     /* 1 = not made yet: own_tick waits for the game to finish starting, or retries */
+static int g_own_tries;                       /* tries made for this game (own_tick); 0 = the game has not finished starting */
+static int64_t g_own_retry_at;                /* own_tick: next try (backoff) */
+static int g_own_mapped;                      /* 1 = our loader mapped the block in this game: the steps after the mmap are left */
+static int g_own_claimed;                     /* 1 = the pad thread took the last mmap call but had not finished it in 5 s */
+#define OWN_TRIES 6                           /* the first try and 5 more, 1, 2, 4, 8 and 16 s apart: about 30 s */
+#define OWN_LATER (-1)                        /* own_load / own_ensure: not now, try again */
+#define OWN_NEVER (-2)                        /* own_load: the site or the loader cave is not ours to use */
+#define OWN_HUNG  (-3)                        /* own_load: the pad thread took the call and had not returned after 5 s */
+/* the CPad::Update site is code the pad thread runs every frame: written only with the game's threads stopped */
+static int own_site_write(pid_t pid, uint64_t a, const void *b, size_t n) {
+    if (kill(pid, SIGSTOP)) return -1;
+    usleep(10000);                                             /* a moment for every thread to reach the stop */
+    int r = phys_rw(a, (void *)b, n, 1);
+    kill(pid, SIGCONT);
+    return r;
+}
 /* one call fn(OWN, OWN_SZ, prot, flags, -1, 0) through the loader on the pad thread (fn = mmap, or the exec test);
-   0 = the game ran it (*res = rax), -1 = not run */
-static int own_load(uint64_t base, uint64_t mm, uint32_t prot, uint64_t *res) {
+   0 = the game ran it (*res = rax), else OWN_LATER / OWN_NEVER / OWN_HUNG */
+static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64_t *res) {
     uint8_t cave[sizeof OL_HEX / 2], cur[sizeof cave], site[7];
     int n = hexb(OL_HEX, cave, sizeof cave);
-    if (phys_rw(base + OL_SITE, site, 7, 0) || memcmp(site, OL_ORIG, 7)) {
-        lg("Own block: pad site %x is not original (an older Gyro aim or another tool): no block", OL_SITE); return -1;
+    uint8_t jmp[7] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90 }; int32_t rel = (int32_t)(OL_CAVE - (OL_SITE + 5)); memcpy(jmp + 1, &rel, 4);
+    if (phys_rw(base + OL_SITE, site, 7, 0)) { lg("Own block: pad site %x not readable", OL_SITE); return OWN_LATER; }
+    if (memcmp(site, OL_ORIG, 7) && memcmp(site, jmp, 7)) {   /* our jump: an earlier try could not put the site back */
+        lg("Own block: pad site %x is not original (an older Gyro aim or another tool): no block", OL_SITE); return OWN_NEVER;
     }
-    if (phys_rw(base + OL_CAVE, cur, (size_t)n, 0)) return -1;
-    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); return -1; }
+    if (phys_rw(base + OL_CAVE, cur, (size_t)n, 0)) { lg("Own block: loader cave %x not readable", OL_CAVE); return OWN_LATER; }
+    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); return OWN_NEVER; }
     struct { uint64_t fn; uint32_t req, prot; uint64_t res; } st = { mm, 0, prot, 0 };
     uint32_t req = 1;
-    uint8_t jmp[7] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90 }; int32_t rel = (int32_t)(OL_CAVE - (OL_SITE + 5)); memcpy(jmp + 1, &rel, 4);
     if (phys_rw(base + OL_CAVE, cave, (size_t)n, 1) || phys_rw(base + OL_S, &st, sizeof st, 1) ||
-        phys_rw(base + OL_S + 8, &req, 4, 1) || phys_rw(base + OL_SITE, jmp, 7, 1)) {
-        phys_rw(base + OL_SITE, (void *)OL_ORIG, 7, 1); lg("Own block: loader write failed"); return -1;
+        phys_rw(base + OL_S + 8, &req, 4, 1)) { lg("Own block: loader write failed"); return OWN_LATER; }
+    if (own_site_write(pid, base + OL_SITE, jmp, 7)) {
+        own_site_write(pid, base + OL_SITE, OL_ORIG, 7); lg("Own block: pad site write failed (errno %d)", errno); return OWN_LATER;
     }
     int64_t t0 = now_ms();
     while (now_ms() - t0 < 5000 && !phys_rw(base + OL_S + 8, &req, 4, 0) && req != 2) usleep(10000);
-    phys_rw(base + OL_SITE, (void *)OL_ORIG, 7, 1);           /* site back; let threads already inside get out */
-    usleep(100000);
-    if (phys_rw(base + OL_S + 8, &req, 4, 0)) return -1;
+    if (own_site_write(pid, base + OL_SITE, OL_ORIG, 7)) lg("Own block: pad site not put back (the loader stays idle there)");
+    usleep(100000);                                            /* let threads already inside get out */
+    if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
     if (req == 1) { uint32_t z = 0; phys_rw(base + OL_S + 8, &z, 4, 1); }
-    if (req != 2) { lg("Own block: the pad thread did not run the loader (state %u, %lld ms)", req, (long long)(now_ms() - t0)); return -1; }
+    if (req != 2) {
+        lg("Own block: the pad thread did not run the loader (state %u, %lld ms)", req, (long long)(now_ms() - t0));
+        return req == 3 ? OWN_HUNG : OWN_LATER;               /* 3 = taken, not finished: its result may still come */
+    }
     phys_rw(base + OL_S + 16, res, 8, 0);
     lg("Own block: pad thread called %llx (prot %u) -> %llx (%lld ms)", (unsigned long long)mm, prot, (unsigned long long)*res, (long long)(now_ms() - t0));
     return 0;
 }
-/* 1 = block ready, 0 = not (mods in it are skipped), -1 = libkernel not loaded yet (try again) */
+/* kernel_mprotect walks the game's map entry tree without the map lock (SDK crt/kernel.c, kernel_get_vmem_entry), and
+   the game reshapes that tree whenever it maps or unmaps memory: a walk that meets a change in progress fails (console
+   test 2, L3: once in 13 launches, while the game set up its save data). A moment later it finds the entry. */
+static int own_protect(pid_t pid, uint64_t blk) {
+    for (int i = 0, wait = 20; ; i++, wait *= 2) {
+        errno = 0;
+        int mp = kernel_mprotect(pid, (intptr_t)blk, OWN_SZ, PROT_READ | PROT_WRITE | PROT_EXEC);
+        if (!mp) { if (i) lg("Own block: kernel_mprotect worked on try %d", i + 1); return 0; }
+        lg("Own block: kernel_mprotect try %d of 5 failed (rc %d, errno %d)", i + 1, mp, errno);
+        if (i == 4) return -1;
+        usleep((useconds_t)wait * 1000);
+    }
+}
+/* 1 = block ready, 0 = not (mods in it are skipped), OWN_LATER = not now: own_tick tries again with a backoff */
 static int own_ensure(pid_t pid, uint64_t base) {
     static uint8_t page[0x4000];
     uint64_t blk = base + OWN_RVA, mm = 0, r = (uint64_t)-1;
     g_own = 0;
-    /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with the
-       page walk: kernel_proc_copyout also "succeeds" on an unmapped address (console, 2026-12-02). */
-    int present = 1; uint8_t b;
-    for (uint64_t o = 0; o < OWN_SZ && present; o += sizeof page) present = !phys_rw(blk + o, &b, 1, 0);
-    if (present) {
-        int mp = kernel_mprotect(pid, (intptr_t)blk, OWN_SZ, PROT_READ | PROT_WRITE | PROT_EXEC);
-        lg("Own block: already in the game at %llx (mprotect %d)", (unsigned long long)blk, mp);
-        return g_own = 1;                         /* made RWX by the game's mmap: mprotect is only a second hand */
+    if (!g_own_mapped) {
+        /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with
+           the page walk: kernel_proc_copyout also "succeeds" on an unmapped address (console, 2026-12-02). */
+        int present = 1; uint8_t b;
+        for (uint64_t o = 0; o < OWN_SZ && present; o += sizeof page) present = !phys_rw(blk + o, &b, 1, 0);
+        if (present) {
+            int mp = own_protect(pid, blk);
+            lg("Own block: already in the game at %llx (mprotect %d)", (unsigned long long)blk, mp);
+            return g_own = 1;                     /* made RWX by the game's mmap: mprotect is only a second hand */
+        }
+        if (g_own_claimed) {                      /* the last try's mmap call was still running: its result now */
+            uint32_t req = 0;
+            if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
+            if (req == 3) { lg("Own block: the pad thread is still in the earlier mmap call"); return OWN_LATER; }
+            g_own_claimed = 0;
+            if (req == 2) { phys_rw(base + OL_S + 16, &r, 8, 0); lg("Own block: the earlier mmap call returned %llx", (unsigned long long)r); }
+        }
+        if (r != blk) {
+            static const char *const kl[] = { "libkernel.sprx", "libkernel_web.sprx", "libkernel_sys.sprx" };
+            uint32_t h;
+            for (int i = 0; i < 3 && !mm; i++) if (!kernel_dynlib_handle(pid, kl[i], &h) && h) mm = (uint64_t)kernel_dynlib_dlsym(pid, h, "mmap");
+            if (!mm || (int64_t)mm < 0) { lg("Own block: libkernel's mmap not found yet"); return OWN_LATER; }
+            int lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE | PROT_EXEC, &r);
+            if (lr == OWN_HUNG) g_own_claimed = 1;
+            if (lr) return lr == OWN_NEVER ? 0 : OWN_LATER;
+            if (r != blk) {                       /* RWX refused: RW, then kernel_mprotect */
+                lg("Own block: RWX mmap refused (%llx): RW + kernel_mprotect", (unsigned long long)r);
+                lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE, &r);
+                if (lr == OWN_HUNG) g_own_claimed = 1;
+                if (lr) return lr == OWN_NEVER ? 0 : OWN_LATER;
+            }
+        }
+        if (r != blk) { lg("Own block: mmap at %llx gave %llx: mods in the block are off", (unsigned long long)blk, (unsigned long long)r); return 0; }
+        g_own_mapped = 1;                         /* from here a retry starts at the mprotect: a second mmap would fail */
     }
-    static const char *const kl[] = { "libkernel.sprx", "libkernel_web.sprx", "libkernel_sys.sprx" };
-    uint32_t h;
-    for (int i = 0; i < 3 && !mm; i++) if (!kernel_dynlib_handle(pid, kl[i], &h) && h) mm = (uint64_t)kernel_dynlib_dlsym(pid, h, "mmap");
-    if (!mm || (int64_t)mm < 0) return -1;
-    if (own_load(base, mm, PROT_READ | PROT_WRITE | PROT_EXEC, &r)) return 0;
-    if (r != blk) {                                /* RWX refused: RW, then kernel_mprotect */
-        lg("Own block: RWX mmap refused (%llx): RW + kernel_mprotect", (unsigned long long)r);
-        if (own_load(base, mm, PROT_READ | PROT_WRITE, &r)) return 0;
-    }
-    if (r != blk) { lg("Own block: mmap at %llx gave %llx: mods in the block are off", (unsigned long long)blk, (unsigned long long)r); return 0; }
-    int mp = kernel_mprotect(pid, (intptr_t)blk, OWN_SZ, PROT_READ | PROT_WRITE | PROT_EXEC);   /* always: RWX from mmap may not be executable */
+    int mp = own_protect(pid, blk);               /* always: RWX from mmap may not be executable */
     int wr = 0;
     memset(page, 0, sizeof page);
     for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) wr |= kernel_proc_copyin(pid, page, (intptr_t)(blk + o), sizeof page);
-    uint32_t chk = 1;
+    uint32_t chk = 1;                             /* touched even when mprotect failed: a payload restart then finds the block */
     int pr = phys_rw(blk + OWN_SZ - 4, &chk, 4, 0);
     lg("Own block: %llx..%llx (RVA %x), mprotect %d, touch %d, phys_rw %d", (unsigned long long)blk,
        (unsigned long long)(blk + OWN_SZ), OWN_RVA, mp, wr, pr);
-    if (mp || wr || pr || chk) return 0;
+    if (mp || wr || pr || chk) return OWN_LATER;
     /* exec test: the pad thread runs a stub from the block (mov eax, MAGIC; lock inc dword [counter]; ret) before any
        mod is put there. A crash right after "exec test" in the log = the block's pages are not executable. */
     static const uint8_t T[] = { 0xb8, 0x32, 0x50, 0x49, 0x56, 0xf0, 0xff, 0x05, 0xf4, 0x00, 0x00, 0x00, 0xc3 };
     uint64_t ta = blk + OWN_SZ - 0x1000, tr = 0; uint32_t cnt = 0;
-    if (phys_rw(ta, (void *)T, sizeof T, 1)) return 0;
+    if (phys_rw(ta, (void *)T, sizeof T, 1) || phys_rw(ta + 0x100, &cnt, 4, 1)) return OWN_LATER;
     lg("Own block: exec test at %llx...", (unsigned long long)ta);
-    if (own_load(base, ta, 0, &tr) || phys_rw(ta + 0x100, &cnt, 4, 0) || (uint32_t)tr != 0x56495032u || cnt != 1) {
-        lg("Own block: exec test FAILED (rax %llx, counter %u): mods in the block are off", (unsigned long long)tr, cnt); return 0;
+    int lr = own_load(pid, base, ta, 0, &tr);
+    if (lr == OWN_LATER) return OWN_LATER;                   /* the stub did not run: nothing learned, again */
+    if (lr || phys_rw(ta + 0x100, &cnt, 4, 0) || (uint32_t)tr != 0x56495032u || cnt != 1) {
+        lg("Own block: exec test FAILED (rc %d, rax %llx, counter %u): mods in the block are off", lr, (unsigned long long)tr, cnt); return 0;
     }
     lg("Own block: exec test OK (code in the block runs on the pad thread)");
     return g_own = 1;
 }
-static int in_own(const struct pgroup *g) {
-    for (int i = 0; i < g->n; i++) if (g->l[i].rva >= OWN_RVA && g->l[i].rva < OWN_RVA + OWN_SZ) return 1;
+static int lines_in_own(const struct pline *l, int n) {
+    for (int i = 0; i < n; i++) if (l[i].rva >= OWN_RVA && l[i].rva < OWN_RVA + OWN_SZ) return 1;
     return 0;
 }
+static int in_own(const struct pgroup *g) { return lines_in_own(g->l, g->n); }
 
 /* Settings > Camera > LEONIDA > "Third Person Field of View" (our own menu row, group Unlock hidden settings):
    value v 0..74 -> 30 + 5*v percent (14 = 100 %). While the row is in the game it drives the FOV, fov.txt is ignored. */
@@ -714,6 +768,7 @@ static void tog_tick(void) {
     for (int i = 0; i < NTOG; i++) {
         const struct vtog *t = &TOG[i];
         if (!row_here(t->title_rva, joaat_l(t->key))) { g_tog_last[i] = -1; continue; }
+        if (g_own_pending && lines_in_own(t->l, t->n)) continue;   /* Gyro aim: its code goes in the own block, made first */
         if (t->cfg) {                                                          /* start-only patch: the row = settings.txt */
             int gi = cfg_index(t->name); if (gi < 0) continue;
             uint8_t v = 0;
@@ -3111,7 +3166,7 @@ static void cf_tick(void) {
             if (ok < CF_N - 1 && g_cf_tries < 30) return;       /* table may still be filling: try again */
             lg("Color filter: %d modifiers, %d of %d presets found, host modifier %d", n, ok, CF_N - 1, g_cf_host);
             for (int i = 1; i < CF_N; i++) if (g_cf_idx[i] < 0) {
-                if (CF_PRESETS[i].kind == CF_VARS) lg("  preset '%s' not available: no empty modifier to put it on", CF_PRESETS[i].name);
+                if (CF_PRESETS[i].kind == CF_VARS) lg("  preset '%s' not available: %s", CF_PRESETS[i].name, g_own ? "no empty modifier to put it on" : "the own memory block is not in the game");
                 else lg("  preset '%s' (%08x) not found", CF_PRESETS[i].name, CF_PRESETS[i].hash);
             }
             uint32_t p, s; cf_cfg_load(&p, &s);  /* the game does not keep our rows: put the player's choice back */
@@ -3262,8 +3317,9 @@ static int rf_plan(uint64_t tp, uint32_t nt, uint64_t rp, uint32_t nr) {
 }
 static void rain_tick(void) {
     int gi = cfg_index("Rain fix");
-    /* g_own_pending: the game has not finished starting yet (own_tick waits for the modifier table to settle) */
-    if (gi < 0 || !g_on[gi] || !g_base || g_own_pending || now_ms() < g_rf_at) return;
+    /* g_own_pending without a try yet: the game has not finished starting (own_tick waits for the modifier table to
+       settle). The Rain fix does not use the own block, so it does not wait for its retries. */
+    if (gi < 0 || !g_on[gi] || !g_base || (g_own_pending && !g_own_tries) || now_ms() < g_rf_at) return;
     g_rf_at = now_ms() + 5000;
     uint64_t key[4], now[4];
     if (rf_key(key)) {
@@ -3457,15 +3513,25 @@ static void rows_tick(void) {
 /* ------------------------------------------------------------ resident loop: fov.txt, with or without the game */
 /* once a second: read fov.txt and (game running + cave present) write a new value */
 /* once a second while the game runs: make the own memory block once the game has finished starting (timecycle modifier
-   table filled and the same count two seconds running), then apply the enabled patches that live in it */
+   table filled and the same count two seconds running), then apply the enabled patches that live in it. A try that
+   did not finish (OWN_LATER) is made again with a backoff while the game runs; everything that uses the block waits
+   (g_own_pending) and comes up when it is made. Only after the last try do those mods go off, with one notification. */
 static void own_tick(void) {
     static int last_n = -1;
     if (!g_own_pending) { last_n = -1; return; }
-    struct cf_mem m = { cf_prd, cf_pwr, NULL, g_base };
-    int n = cf_mods_count(&m);
-    if (n <= 0 || n != last_n) { last_n = n; return; }
+    if (!g_own_tries) {                                 /* first try: once the game has finished starting */
+        struct cf_mem m = { cf_prd, cf_pwr, NULL, g_base };
+        int n = cf_mods_count(&m);
+        if (n <= 0 || n != last_n) { last_n = n; return; }
+    } else if (now_ms() < g_own_retry_at) return;
     int r = own_ensure(g_pid, g_base);
-    if (r < 0) return;                                  /* libkernel not there yet (cannot happen this late): again */
+    if (r < 0 && ++g_own_tries < OWN_TRIES) {           /* mods in the block (and the rows that use it) keep waiting */
+        int64_t d = 1000LL << (g_own_tries - 1);        /* 1, 2, 4, 8, 16 s */
+        g_own_retry_at = now_ms() + d;
+        lg("Own block: try %d of %d did not finish: again in %lld s", g_own_tries, OWN_TRIES, (long long)(d / 1000));
+        return;
+    }
+    if (r < 0) { lg("Own block: not made after %d tries: mods in the block are off this game", OWN_TRIES); r = 0; }
     g_own_pending = 0; last_n = -1;
     int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0;
     for (int i = 0; i < ng; i++) {
@@ -3485,7 +3551,8 @@ static void own_tick(void) {
         lg("%s: applied (own memory block)", g->name); ok++;
     }
     if (ok) memset(g_tog_last, 0xff, sizeof g_tog_last);   /* LEONIDA rows show the new state (Gyro Aim row: on) */
-    if (bad) notify("%d patches could not be added (see payload.log)", bad);
+    if (!g_own) notify("own memory block failed (see payload.log): Custom radio, Store notice, Gyro aim, 4 colour filters off this game.");
+    else if (bad) notify("%d patches could not be added (see payload.log)", bad);
 }
 static void fov_tick(void) {
     int t, p;
@@ -3542,7 +3609,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         }
         if (!alive) break;
     }
-    g_game = g_cave = 0; g_mem_t = g_mem_p = 0; g_own = g_own_pending = 0;
+    g_game = g_cave = 0; g_mem_t = g_mem_p = 0; g_own = g_own_pending = g_own_tries = g_own_mapped = g_own_claimed = 0;
     if (g_rc_play) { player_cmd("pause"); g_rc_play = 0; lg("Radio: game closed while Custom played: player pause"); }
     lg("GTA VI closed: waiting for the next launch");
 }
@@ -3628,7 +3695,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     if (!base || !g_cr3) { notify("could not reach the game"); return 0; }
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
-    g_own = 0; g_own_pending = 1;
+    g_own = 0; g_own_pending = 1; g_own_tries = g_own_mapped = g_own_claimed = 0;
     names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;
