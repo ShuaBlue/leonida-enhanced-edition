@@ -15,9 +15,6 @@ writes anything; on any other version the patches are skipped and the log says s
 
 Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsPLK (the Y2JB autoloader bundles it):
 
-To get updates in Payload Manager, add this source (Settings, Manage Sources):
-`https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
-
 1. Download `leonida-ee.elf` from the [latest release](https://github.com/lowbit/leonida-enhanced-edition/releases/latest).
    The release lists its SHA-256.
 2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.
@@ -27,6 +24,9 @@ To get updates in Payload Manager, add this source (Settings, Manage Sources):
    load `leonida-ee.elf` from there. VI-Patch's radio player (listed as `payload.elf`) can stay running: Leonida
    Enhanced stops it when GTA VI starts.
 5. Start GTA VI. A notification lists how many patches went in.
+
+Or add this source in Payload Manager (Settings, Manage Sources) to install and update it from there:
+`https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
 
 Any other ELF loader works too: send `leonida-ee.elf` to it before you start the game. The payload stays running
 and patches the game again at every start. An update only takes effect after the old payload process has ended
