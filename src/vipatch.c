@@ -614,18 +614,39 @@ static int wx_index(int v) {
     return WXI[v - 1] < n ? WXI[v - 1] : -1;
 }
 static uint32_t g_wx_last = 0; static int64_t g_wx_next = 0;
+/* The pin the Weather row asked for is noted in wxrow.pin with the game it was made in (pid and start time), so a
+   payload restart in the same game knows the pin is the row's and not a script's (console test 2, F7: the restart
+   cleared the row, the pin stayed, and setting the row to 0 released nothing). */
+#define WXPIN DIR_ "/wxrow.pin"
+static void wxpin_save(uint32_t v, int idx) {
+    FILE *f = fopen(WXPIN, "w");
+    if (f) { fprintf(f, "%d %lld %u %d\n", (int)g_pid, (long long)g_gta_start.tv_sec, v, idx); fclose(f); }
+}
+/* the row value of an earlier payload run in this game whose pin is still on (or still asked for), else 0 */
+static uint32_t wxpin_ours(void) {
+    FILE *f = fopen(WXPIN, "r"); int pid = 0, idx = -1; long long t = 0; unsigned v = 0;
+    if (!f) return 0;
+    int k = fscanf(f, "%d %lld %u %d", &pid, &t, &v, &idx); fclose(f);
+    if (k != 4 || pid != (int)g_pid || !t || t != (long long)g_gta_start.tv_sec || !v || v > 17 || idx < 0) { unlink(WXPIN); return 0; }
+    int32_t p = -1; uint32_t q = 0;
+    if (phys_rw(g_base + W_ + 0x34C, &p, 4, 0) || phys_rw(g_base + RQ_WEATHER, &q, 4, 0)) return 0;
+    if (p == idx || q == (uint32_t)idx + 1) return v;
+    lg("Weather row: the earlier run's type %d is no longer pinned (pin %d): left to the game", idx, p);
+    unlink(WXPIN);
+    return 0;
+}
 static void wx_tick(uint64_t obj) {
     float f = 0;
     if (!row_here(WXROW_TITLE_RVA, WXROW_TITLE)) return;
     if (!file_exists(DIR_ "/wxrow.init")) { phys_rw(obj + WXROW_FIELD, &f, 4, 1); file_touch(DIR_ "/wxrow.init"); }
     if (phys_rw(obj + WXROW_FIELD, &f, 4, 0)) return;
     uint32_t v = f < 0.5f ? 0 : f > 16.5f ? 17 : (uint32_t)(f + 0.5f);
-    if (v == 0) { if (g_wx_last) { rq(RQ_WEATHER, 0xFFFFFFFFu); lg("Weather row: released"); } g_wx_last = 0; return; }
+    if (v == 0) { if (g_wx_last) { rq(RQ_WEATHER, 0xFFFFFFFFu); unlink(WXPIN); lg("Weather row: released"); } g_wx_last = 0; return; }
     int idx = wx_index((int)v); if (idx < 0) return;
     int32_t p = -1; phys_rw(g_base + W_ + 0x34C, &p, 4, 0);
     if (v != g_wx_last || (p != idx && now_ms() >= g_wx_next)) {  /* new value, or a mission took it: ask again (max every 2 s) */
         rq(RQ_WEATHER, (uint32_t)idx + 1); g_wx_next = now_ms() + 2000;
-        if (v != g_wx_last) lg("Weather row: %u -> type %d (request)", v, idx);
+        if (v != g_wx_last) { wxpin_save(v, idx); lg("Weather row: %u -> type %d (request)", v, idx); }
     }
     g_wx_last = v;
 }
@@ -681,7 +702,11 @@ static void rows_reset(uint64_t obj) {
     if (!g_rows_reset) {
         g_rows_reset = 1; g_rows_t0 = t;
         if (row_here(TDROW_TITLE_RVA, TDROW_TITLE) && !phys_rw(obj + TDROW_FIELD, &g_td0, 4, 0) && g_td0) { phys_rw(obj + TDROW_FIELD, &z, 4, 1); lg("Time row: saved value %u cleared", g_td0); }
-        if (row_here(WXROW_TITLE_RVA, WXROW_TITLE) && !phys_rw(obj + WXROW_FIELD, &g_wx0, 4, 0) && g_wx0 >= 0.5f) { phys_rw(obj + WXROW_FIELD, &fz, 4, 1); lg("Weather row: saved value cleared"); }
+        uint32_t mine = row_here(WXROW_TITLE_RVA, WXROW_TITLE) ? wxpin_ours() : 0;
+        if (mine) {   /* payload restarted mid-game and the row's pin is still on: the row keeps it (0 there = release) */
+            g_wx_last = mine; g_wx_next = 0; g_wx0 = 0;
+            lg("Weather row: %u from the earlier payload run is still pinned: kept", mine);
+        } else if (row_here(WXROW_TITLE_RVA, WXROW_TITLE) && !phys_rw(obj + WXROW_FIELD, &g_wx0, 4, 0) && g_wx0 >= 0.5f) { phys_rw(obj + WXROW_FIELD, &fz, 4, 1); lg("Weather row: saved value cleared"); }
         return;
     }
     if (t - g_rows_t0 > 120000) return;
