@@ -95,38 +95,54 @@ FOV=1
 
 ## Features
 
-"Tested" is the result of the console test of this release on a base PS5 (FW 13.00).
+"Tested" is the result of the console tests of this release on a base PS5 (FW 13.00): "Yes (console)" when the
+feature was seen working in the game, "Partly" with what was not covered, "Not yet" when it was not tried.
 
 | Feature | Key (default) | What it does | Tested |
 |---|---|---|---|
-| 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | pending |
-| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | pending |
-| 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz, and the payload must be running before GTA starts. | pending |
-| 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | pending |
-| PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | pending (needs a PS5 Pro) |
-| PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | pending (needs a PS5 Pro) |
-| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | pending |
-| Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | pending |
-| Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | pending |
-| Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | pending |
-| First person | (off) | R3 + D-pad Right switches between first and third person. | pending |
-| Freecam | (off) | R3 + D-pad Left: a free camera; speed kept in `freecam.txt`. | pending |
-| Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | pending |
-| FOV and First Person FOV | `FOV` (on) | Third-person field of view from `fov.txt`, first-person zoom from its tab row; both change live. | pending |
-| Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | pending |
-| Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. Left out, with a notification, when another mod already uses the memory the tab's tables go into (LPZ-Framegen writes there). | pending |
-| Color filter | tab rows | Eleven color looks, Settings > LEONIDA > Picture ([screenshots](images/color-filter)). | pending |
-| No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | pending |
-| Skip intro logos | (off) | Skips the Rockstar logo movie. | pending |
-| No criminal profile | (off) | Crimes no longer lower the criminal profile. | pending |
-| Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots](images/store)). | pending |
-| Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | pending |
-| Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | pending |
+| 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | Yes (console) |
+| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | Partly: applied with 120 Hz on and the frame time read back; how it feels on a TV not judged yet |
+| 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz, and the payload must be running before GTA starts. | Yes (console); with HDR on not tested yet |
+| 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | Partly: 720p applied (log only); 1080p not tested |
+| PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | Not yet (needs a PS5 Pro) |
+| PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | Not yet (needs a PS5 Pro; bytes checked on a base PS5) |
+| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | Partly: story season and the LEONIDA Weather row tested; releasing a script's weather after a save not tested |
+| Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | Partly: the 24 weather types change in memory and Rain rains; Shower and a season rain day not watched |
+| Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | Yes (console) |
+| Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | Not yet (bytes checked; rumble over the PS Remote Play app not tried) |
+| First person | (off) | R3 + D-pad Right switches between first and third person. | Partly: on foot; in a car and with weapons not tried |
+| Freecam | (off) | R3 + D-pad Left: a free camera; speed kept in `freecam.txt`. | Yes (console) |
+| Gyro aim | (off) | Aim by turning the controller while aiming with L2 and a weapon up. Rows in Settings > LEONIDA > Camera. | Not yet (the tab rows work; aiming with real controller motion not tried) |
+| FOV and First Person FOV | `FOV` (on) | Third-person field of view from `fov.txt`, first-person zoom from its tab row; both change live. | Partly: third-person FOV yes; First Person FOV row kept over a restart, zoom not checked |
+| Ultrawide 21:9 / 32:9 | (off) | For ultrawide monitors set to stretch. Third-person FOV is off while it is on. | Not yet |
+| Unlock hidden settings | (on) | The game's hidden settings rows (first-person camera, aim and look) and the LEONIDA tab. Left out, with a notification, when another mod already uses the memory the tab's tables go into (LPZ-Framegen writes there). | Partly: the LEONIDA tab yes; the game's own hidden rows not checked |
+| Color filter | tab rows | Eleven color looks, Settings > LEONIDA > Picture ([screenshots](images/color-filter)). | Partly: 11 of 11 presets found, three seen in game; cutscenes not checked |
+| No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | Not yet (the rows are in the tab; no effect compared in game, vignette in planes included) |
+| Skip intro logos | (off) | Skips the Rockstar logo movie. | Yes (console) |
+| No criminal profile | (off) | Crimes no longer lower the criminal profile. | Not yet (bytes checked; the profile screen not seen) |
+| Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots](images/store)). | Yes (console) |
+| Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | Partly: no recording pause on the Store page; cutscenes not checked |
+| Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, restarts; in aircraft and at the Mud Club not tried |
 
 The file `src/PPSA38500.xml` holds the same patches (without the payload-only ones: 120 Hz, Rain fix, Custom radio,
 Unlock hidden settings, FOV rows, Color filter, Offline Store notice) for
 [PS Patch System](https://github.com/illusionyy/ps-patch-system): copy it to `/data/user/patches/xml_prospero/`. Use
 the XML or the payload, not both.
+
+## Known limits
+
+- Only GTA VI `PPSA38500` version 01.002.001. On any other version the patches are skipped.
+- Load the payload before you start GTA VI (autoload does that). Loaded after the game has started, it cannot turn
+  on 120 Hz (so 40 FPS is left out too), and the Close game fix comes too late: Close Game can then end in
+  CE-108255-1, so save first. A notification says so when this happens.
+- Close GTA VI before you put the console in rest mode. With the game open, a rest can hang the console in kstuff-ng's
+  unmount of the game's package (EchoStretch/kstuff-ng#51); this is not caused by the payload.
+- The first time the radio wheel opens in a game, Custom can show The Vault's icon; the Custom icon is there from the
+  next opening. Name, song line and hints are right from the start.
+- A LEONIDA row's new value reaches the payload when you leave the settings menu, and a weather change takes effect
+  once the pause menu is closed.
+- While the Weather row is set, it wins over a weather a mission asks for. Set the row back to 0 for missions.
+- The Offline Store notice page closes with Cross only.
 
 ## Changes from VI-Patch 1.9.5
 
