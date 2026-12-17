@@ -3487,6 +3487,21 @@ static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
     return 0;
 }
 static int g_tab_noted;   /* the "tab left out" notification: once per payload run */
+/* The text lookup site CAP_SITE (one of the tab's lines) is the payload names jump, except while the radio borrows it:
+   the one-shot name capture (CAP_SITE_NEW) or the icon hook (jump to RI_ICONHOOK). A payload killed in that window
+   (restart, Payload Manager) leaves the borrowed jump in the game: the tab then read as "not originals" (60 s wait,
+   tab skipped) and the radio found the site taken (no name capture, The Vault icon; console test 1, 2026-12-17). The
+   run that borrowed it is gone, so the site goes back to the names jump before anything is checked. Only these two
+   exact jumps of ours are touched; the caves they point to stay as they are. */
+static void names_site_reset(uint64_t base) {
+    uint8_t site[8], icon[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
+    int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5)); memcpy(icon + 1, &rel, 4);
+    if (phys_rw(base + CAP_SITE, site, 8, 0)) return;
+    const char *what = !memcmp(site, CAP_SITE_NEW, 8) ? "name capture" : !memcmp(site, icon, 8) ? "icon hook" : NULL;
+    if (!what) return;
+    int r = phys_rw(base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
+    lg("Radio: an earlier run's %s was still on the text lookup site: back to the names jump rc %d", what, r);
+}
 
 /* patch the game that just started (or was already running); returns its eboot base, 0 = not reachable */
 static uint64_t patch_game(pid_t pid, int n) {
@@ -3498,6 +3513,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
     g_own = 0; g_own_pending = 1;
+    names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;
     int st[48];
