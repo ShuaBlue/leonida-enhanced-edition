@@ -3612,7 +3612,7 @@ static int g_tab_noted;   /* the "tab left out" notification: once per payload r
 static void names_site_reset(uint64_t base) {
     uint8_t site[8], icon[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
     int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5)); memcpy(icon + 1, &rel, 4);
-    if (phys_rw(base + CAP_SITE, site, 8, 0)) return;
+    if (phys_rw(base + CAP_SITE, site, 8, 0)) { lg("Radio: text lookup site %x not readable: not checked for an earlier run's jump", CAP_SITE); return; }
     const char *what = !memcmp(site, CAP_SITE_NEW, 8) ? "name capture" : !memcmp(site, icon, 8) ? "icon hook" : NULL;
     if (!what) return;
     int r = phys_rw(base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
