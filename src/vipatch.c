@@ -101,6 +101,11 @@ static int title_of(pid_t pid, char out[16]) {
     }
     return -1;
 }
+static int64_t now_ms(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static struct timeval g_gta_start;   /* find_gta: the kernel's start time (ki_start, wall clock) of the game it found */
 static pid_t find_gta(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t sz = 0; uint8_t *buf, *p; pid_t found = -1; char tid[16];
@@ -111,13 +116,34 @@ static pid_t find_gta(void) {
         if (ki->ki_structsize <= 0) break;
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
-        if (!title_of(ki->ki_pid, tid) && !strcmp(tid, TITLE)) { found = ki->ki_pid; break; }
+        if (!title_of(ki->ki_pid, tid) && !strcmp(tid, TITLE)) { found = ki->ki_pid; g_gta_start = ki->ki_start; break; }
     }
     free(buf);
     return found;
 }
+/* The game's age, from when its process started: now_ms() time of the start in g_gta_t0. A game this payload waited
+   for was found within 20 ms of its start; one already running when the payload started is dated by the kernel
+   (ki_start), so a payload loaded in the first seconds of a launch is not taken for a late one. */
+static int64_t g_gta_t0;
+static int g_found_running;   /* the game was already running when this payload started (late load or restart) */
+static int64_t gta_age_ms(void) { return now_ms() - g_gta_t0; }
+static void gta_dated(int running) {
+    g_found_running = running;
+    g_gta_t0 = now_ms();
+    if (!running) return;
+    struct timeval now; gettimeofday(&now, NULL);
+    int64_t age = g_gta_start.tv_sec ? (int64_t)(now.tv_sec - g_gta_start.tv_sec) * 1000 + (now.tv_usec - g_gta_start.tv_usec) / 1000 : -1;
+    if (age < 0) { g_gta_t0 -= 3600000; lg("GTA VI was already running (start time not readable: taken as long running)"); return; }
+    g_gta_t0 -= age;
+    lg("GTA VI was already running, for %lld ms", (long long)age);
+}
+/* GTA opens its screen about 1-2 s after it starts and mounts its save test slot at about 8 s (console test 1). A game
+   older than this is past both. */
+#define GTA_STARTED_MS 10000
+#define GTA_SAVE_MOUNT_MS 6000   /* the Close game fix written later than this may come after the save test mount */
 /* 1 while the game being patched was already running when this payload started (loaded after GTA, or restarted
-   mid-game): its code is loaded, and whatever it does at start (open the screen, mount saves) has happened */
+   mid-game) and had passed its start-up (GTA_STARTED_MS): its code is loaded, and whatever it does at start (open the
+   screen, mount saves) has happened */
 static int g_late;
 static uint64_t eboot_base(pid_t pid) {
     uint32_t h;
@@ -361,10 +387,6 @@ static int fov_write(int t, int p) {               /* two u32 writes + read back
     if (r || ct != vt || cp != vp) { lg("FOV: write FAILED (rc %d, read back %u/%u)", r, ct, cp); return -1; }
     g_mem_t = t; g_mem_p = p;
     return 0;
-}
-static int64_t now_ms(void) {
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* ------------------------------------------------------------ own memory block (src/caves.map zone "own")
@@ -956,8 +978,8 @@ static void hz_install(pid_t pid) {
     if (slot != (uint64_t)op) { lg("120 Hz: Open slot %llx is not libSceVideoOut %llx (other tool?): not touched", (unsigned long long)slot, (unsigned long long)op); return; }
     if (g_late) {   /* the game opened its screen long ago: a hook now would not switch it (console test 1, launch B) */
         g_hz_off = "the payload started after GTA";
-        lg("120 Hz: not this launch: GTA was already running when the payload started, so it had opened its screen"
-           " already. 120 Hz comes on at the next GTA start with the payload running before it.");
+        lg("120 Hz: not this launch: GTA had run %lld s when the payload started, so it had opened its screen"
+           " already. 120 Hz comes on at the next GTA start with the payload running before it.", (long long)(gta_age_ms() / 1000));
         return;
     }
     uint64_t v[3] = { slot, (uint64_t)isp, (uint64_t)cfg }; uint32_t z[4] = { 0, 0, 0, 0 }; uint64_t chk = 0;
@@ -975,7 +997,10 @@ static void hz_install(pid_t pid) {
         else lg("120 Hz: %s hooked (120 Hz applied again after it)", RE[i].nm);
     }
     if (phys_rw(base + HZ_GOT, &cave, 8, 1) || phys_rw(base + HZ_GOT, &chk, 8, 0) || chk != cave) { lg("120 Hz: GOT write failed"); return; }
-    lg("120 Hz: Open hooked at game start, before the game opened VideoOut (open %llx isp %llx cfg %llx)", (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
+    if (g_found_running)   /* loaded in the first seconds of a launch: the hook's own report says whether it was in time */
+        lg("120 Hz: Open hooked %lld ms after GTA started: 120 Hz comes on if the game had not opened its screen yet (the"
+           " log says which within a minute) (open %llx isp %llx cfg %llx)", (long long)gta_age_ms(), (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
+    else lg("120 Hz: Open hooked at game start, before the game opened VideoOut (open %llx isp %llx cfg %llx)", (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
 }
 /* 120 Hz + 60 FPS pacing (issue #111: flicker on a PS5 Pro): with frame lock auto the game shows each frame for
    60 / fps refreshes (0x44A326D, clamp 1..4; two more copies). Our 60 FPS sets fps = 60, so at 120 Hz that is 1 refresh
@@ -3593,6 +3618,7 @@ static uint64_t patch_game(pid_t pid, int n) {
 
     int ok = 0, already = 0, skipped = 0, later = 0;
     int st[48], xi = -1, xr = 0;   /* Close game fix: its group index once written in the wait below, apply result */
+    int64_t xage = 0;              /* and the game's age then */
     /* wait until the code is loaded: every group either original or already patched (max 60 s). In a game that was
        already running its code is loaded, so a mixed group will stay mixed: 2 s, then on (it is skipped below).
        The Close game fix is written inside this wait, the moment its byte reads original: it must be in before the
@@ -3605,8 +3631,8 @@ static uint64_t patch_game(pid_t pid, int n) {
             if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
             st[i] = group_state(base, &GROUPS[i]);
             if (GROUPS[i].l == gX && st[i] == S_ORIG && xi < 0) {
-                xi = i; xr = apply_group(base, &GROUPS[i]);
-                if (!xr) { st[i] = S_DONE; lg("%s: applied, first (%lld ms into the wait for the game's code)", GROUPS[i].name, (long long)(now_ms() - w0)); }
+                xi = i; xr = apply_group(base, &GROUPS[i]); xage = gta_age_ms();
+                if (!xr) { st[i] = S_DONE; lg("%s: applied, first (%lld ms after GTA started)", GROUPS[i].name, (long long)xage); }
             }
             if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) > 0) continue;   /* another mod's or an older tab: skipped below, no wait */
             fail |= st[i] == S_FAIL; mixed |= st[i] == S_MIXED;
@@ -3624,11 +3650,12 @@ static uint64_t patch_game(pid_t pid, int n) {
         if (i == xi) {                    /* Close game fix, written in the wait above */
             if (xr) { skipped++; continue; }
             ok++;
-            if (g_late) {   /* console test 1, launch B: CE-108255-1 at Close Game */
+            if (xage >= GTA_SAVE_MOUNT_MS) {   /* console test 1, launch B: CE-108255-1 at Close Game */
                 lg("%s: came late. The game mounts its save test slot about 8 s after it starts; mounted before this byte"
                    " changed, the slot's update stays open and blocks the suspend at Close Game (SYSTEM_SUSPEND_BLOCK_TIMEOUT,"
                    " CE-108255-1). Save before closing; the next GTA start is covered.", g->name);
-                late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
+                if (g_found_running) late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
+                else notify("the Close game fix came %lld s after GTA started: Close Game may end in CE-108255-1, save first", (long long)(xage / 1000));
             }
             continue;
         }
@@ -3922,15 +3949,16 @@ int main(void) {
        patched again, and fov.txt is followed while the game runs */
     pid_t pid = find_gta();
     if (pid < 0) notify("ready. Start GTA VI now.");
-    g_late = pid > 0;
+    else gta_dated(1);
     for (;;) {
         if (pid < 0) {
             pid = wait_game();
-            g_late = 0;
+            gta_dated(0);
             load_config(ng);                 /* the game just started: read settings.txt again (edited while we waited) */
             for (int i = 0; i < ng; i++) lg("now %s=%d", GROUPS[i].name, g_on[i]);
             player_restart();                /* rescan: music added / USB plugged in while we waited */
         }
+        g_late = g_found_running && gta_age_ms() >= GTA_STARTED_MS;
         g_hz_off = hz_wanted() ? NULL : "120 Hz is off in settings.txt"; g_late_note[0] = 0;
         if (hz_wanted() && !kill(pid, SIGSTOP)) {   /* early, before the game opens the screen / sets up memory */
             g_pid = pid; g_cr3 = 0;
