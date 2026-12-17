@@ -19,10 +19,11 @@ Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsP
    The release lists its SHA-256.
 2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.
 3. If VI-Patch is in your autoload list, take it out. Only one of the two can run (they use the same lock port and
-   patch the same bytes); the second one to start reports that another copy is running and exits. Then reboot (or
-   kill both `vi-patch.elf` and its radio player `vi-radio.elf` in Payload Manager) before the first start of
-   Leonida Enhanced.
-4. Start GTA VI. A notification lists how many patches went in.
+   patch the same bytes); the second one to start reports that another copy is running and exits.
+4. Reboot: autoload then starts Leonida Enhanced. Or, without a reboot, kill `vi-patch.elf` in Payload Manager and
+   load `leonida-ee.elf` from there. VI-Patch's radio player (listed as `payload.elf`) can stay running: Leonida
+   Enhanced stops it when GTA VI starts.
+5. Start GTA VI. A notification lists how many patches went in.
 
 Any other ELF loader works too: send `leonida-ee.elf` to it before you start the game. The payload stays running
 and patches the game again at every start. An update only takes effect after the old payload process has ended
@@ -34,8 +35,11 @@ The payload keeps its files in `/data/leonida-ee/`:
 
 - `settings.txt`: one line per patch, `name=1` on, `name=0` off. Read again every time GTA VI starts. Missing lines
   are added with their default. Lines of features Leonida Enhanced does not have are left alone and ignored.
-- `fov.txt`, `freecam.txt`, `gyro.txt`, `colorfilter.txt`, `store.txt` and the row files: written by the payload,
-  explained in their own comment lines.
+- `fov.txt`, `freecam.txt`, `gyro.txt`, `colorfilter.txt`, `store.txt` and the row files (`gyrorows.txt`,
+  `fpfovrow.txt`, `radiovol.txt`, `fovrow.txt`, `wxrow.init`, `tdrow.init`): written by the payload, explained in their
+  own comment lines.
+- `migrated.txt` (what the takeover from VI-Patch did), `migrate-retry.txt` (steps still to retry) and `wxrow.pin`
+  (the Weather row's pin across a payload restart): the payload's own, leave them alone.
 - `radio/`: music for the Custom station (MP3, FLAC, OGG, WAV). One folder level of playlists, each with an optional
   `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive works too.
 - `payload.log`: this session's log, every line with the time in the time zone named in its first line (the payload
@@ -100,13 +104,13 @@ feature was seen working in the game, "Partly" with what was not covered, "Not y
 
 | Feature | Key (default) | What it does | Tested |
 |---|---|---|---|
-| 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | Yes (console) |
-| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | Partly: applied with 120 Hz on and the frame time read back; how it feels on a TV not judged yet |
+| 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | Yes (console; frame time read back, pacing on a TV not judged) |
+| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | Partly: applied with 120 Hz on and the frame time read back; left out as described with 120 Hz off and after a late load; a screen without 120 Hz not tried; how it feels on a TV not judged yet |
 | 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz, and the payload must be running before GTA starts. | Yes (console); with HDR on not tested yet |
 | 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | Partly: 720p applied (log only); 1080p not tested |
 | PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | Not yet (needs a PS5 Pro) |
 | PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | Not yet (needs a PS5 Pro; bytes checked on a base PS5) |
-| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | Partly: story season and the LEONIDA Weather row tested; releasing a script's weather after a save not tested |
+| Weather fix | `Weather fix` (on) | The weather follows the story chapter's season, as the game intends, instead of staying stuck. The payload also clears weather locks that scripts leave behind (an expired timed hold at once, a pinned weather after a save or a whole in-game day), never the weather you pick in the LEONIDA tab. | Partly: story season and the LEONIDA Weather row tested; clearing a script's leftover weather (expired hold, after a save, after a whole in-game day) not seen in this build's tests |
 | Rain fix | `Rain fix` (on) | Rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets. | Partly: the 24 weather types change in memory and Rain rains; Shower and a season rain day not watched |
 | Close game fix | `Close game fix` (on) | Closing the game from the PS menu after loading a save no longer hangs with CE-108255-1. | Yes (console) |
 | Remote Play vibration fix | (off) | Controller vibration works over Remote Play. | Not yet (bytes checked; rumble over the PS Remote Play app not tried) |
@@ -120,14 +124,15 @@ feature was seen working in the game, "Partly" with what was not covered, "Not y
 | No Vignette, No Dark Edges, No depth of field, No lens flare, No Bloom, No Motion Blur, No Camera Shake | (off) | Picture options; most can be switched live in the LEONIDA tab. | Not yet (the rows are in the tab; no effect compared in game, vignette in planes included) |
 | Skip intro logos | (off) | Skips the Rockstar logo movie. | Yes (console) |
 | No criminal profile | (off) | Crimes no longer lower the criminal profile. | Not yet (bytes checked; the profile screen not seen) |
-| Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots](images/store)). | Yes (console) |
+| Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots of the dot](images/store)). | Yes (console) |
 | Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | Partly: no recording pause on the Store page; cutscenes not checked |
-| Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, restarts; in aircraft and at the Mud Club not tried |
+| Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, payload restarts; passenger seat, playlist covers, a station list rebuild, aircraft and the Mud Club not tried |
 
-The file `src/PPSA38500.xml` holds the same patches (without the payload-only ones: 120 Hz, Rain fix, Custom radio,
-Unlock hidden settings, FOV rows, Color filter, Offline Store notice) for
-[PS Patch System](https://github.com/illusionyy/ps-patch-system): copy it to `/data/user/patches/xml_prospero/`. Use
-the XML or the payload, not both.
+The file `src/PPSA38500.xml` holds most of the same patches for
+[PS Patch System](https://github.com/illusionyy/ps-patch-system) (copy it to `/data/user/patches/xml_prospero/`). Not
+in it: 120 Hz, Rain fix, Custom radio, Unlock hidden settings, the FOV rows, Color filter, Offline Store notice, and
+the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40 FPS from the XML runs at 20 on a
+60 Hz output. The XML was not tried on the console for this release. Use the XML or the payload, not both.
 
 ## Known limits
 
@@ -136,7 +141,8 @@ the XML or the payload, not both.
   on 120 Hz (so 40 FPS is left out too), and the Close game fix comes too late: Close Game can then end in
   CE-108255-1, so save first. A notification says so when this happens.
 - Close GTA VI before you put the console in rest mode. With the game open, a rest can hang the console in kstuff-ng's
-  unmount of the game's package (EchoStretch/kstuff-ng#51); this is not caused by the payload.
+  unmount of the game's package (EchoStretch/kstuff-ng#51). It was seen with GTA VI installed as a fake package; the
+  hang is in kstuff-ng, not in the payload's code.
 - The first time the radio wheel opens in a game, Custom can show The Vault's icon; the Custom icon is there from the
   next opening. Name, song line and hints are right from the start.
 - A LEONIDA row's new value reaches the payload when you leave the settings menu, and a weather change takes effect
@@ -150,15 +156,37 @@ the XML or the payload, not both.
   (#223), the radio starting with music only in playlist folders (#228), the Remote Play vibration fix (#239), gyro
   aim only while aiming (#202), PSSR auto exposure (#275), Color filter without flashes in cutscenes (#237), and cave
   map rows for gta6-blinker (#244) and gta6-carnames (#249).
+- From VI-Patch issues, adapted from ShuaBlue's patches (he is the commit author): #278, #269, #276, #277: the Radio
+  Volume row keeps quick presses, the wheel names the station with one folder and with the radio off, cover art is
+  asked for again when the wheel opens, R2 / L2 and the live song name work in a passenger seat.
 - Remote Play vibration fix: also patches the second place the game computes the vibration flag (0x8386047).
+- Custom radio no longer skips songs or falls back to another station when the game stops its hidden station (seen
+  after rest mode): the payload puts the station's state back and keeps vehicles on Custom. Tested by forcing the
+  stop; rest mode with the game open is still best avoided (see Known limits). When the game locks or hides the
+  station, Custom is put back on the wheel.
+- The radio wheel's hint says that L3 switches playlist and which playlist plays.
+- Custom radio's wheel label and song line come back after the game rebuilds its text, and two players no longer
+  overlap at a song change (Custom was 4 to 8 dB louder for a second). Both were tested on VI-Patch builds of ours in
+  December; the text rebuild did not occur in this release's tests.
+- Rain fix (new): rain days and Shower weather get their rain clouds back, so rain falls at the strength the game sets.
+- Weather fix: the payload clears expired weather holds and releases weather pins that scripts leave behind (from
+  our gta6weather payload). The weather you pick in the LEONIDA tab stays, also across a payload restart.
+- Offline Store notice (new, off by default) and Allow recording everywhere (new, off by default).
 - No criminal profile: VI-Patch's line that forced the tier function to Professional is gone (that function also
   answers 25 other callers). Instead every store of the profile score is clamped at 0 (crimes, a script setting the
   score, a save being loaded), so an old save with a lower profile is Professional as soon as it loads.
+- Close game fix is on by default, and a copied VI-Patch setting of 0 is turned on.
+- 120 Hz and 40 FPS: when 120 Hz cannot come on (120 Hz off, a 60 Hz screen, or the payload loaded after the game
+  started), 40 FPS is left out instead of running at 20, and a notification says why.
+- A payload restart while the game runs no longer stalls for a minute, leaves the LEONIDA tab out, or loses Custom's
+  name, song line and icon.
+- Custom radio, the Offline Store notice, gyro aim and four colour filters need a memory block the payload makes in
+  the game; when making it fails (seen once in 13 launches in testing), it now tries again for about 30 s instead of
+  leaving them out for that game, and says so if it gives up. The give-up path was not forced on the console.
+- Freecam: a button held while leaving Freecam stays hidden from the game until released (leaving on foot used to
+  open the map, and R2 or L2 held in a car used to drive off).
 - The LEONIDA tab writes its tables only into empty memory or its own, never over another mod's data.
-- Weather fix: the payload clears expired weather holds and releases weather pins that scripts leave behind (from
-  our gta6weather payload).
-- Close game fix is on by default.
-- The log keeps the previous session and has a time on every line.
+- The log keeps the previous session (`payload.log.1`) and has a time on every line.
 - Left out: Mandy / Vicky replaces Lucia, No clothing, Uncensored, Gore dead bodies, Dismemberment, Explosion
   dismemberment, Weather fix Classic, and the optional ShellCore 120 Hz hook. Three rows of the LEONIDA tab that
   belonged to them still show as "Unused" and do nothing.
@@ -176,7 +204,12 @@ It builds the image from `build/Dockerfile` (Ubuntu 26.04, clang 18, PS5 Payload
 in-game radio caves, the payload, and the cave map check (`src/check_caves.py`). Output: `src/leonida-ee.elf`. Pushing
 a `v*` tag runs the same build on GitHub and attaches the ELF and its SHA-256 to the release.
 
-`src/patches.h` (the patch bytes) and `src/iconpick2.h` are kept by hand: no generator for them is public.
+`src/patches.h` (the patch bytes) and `src/iconpick2.h` are kept by hand: no generator for them is public. Some
+comments in `src/` name design notes and tools (`RADIO-SYSTEM.md`, `OWNTAB.md` and others) that are the original
+author's own and were never published.
+
+Every push and pull request runs `src/check_caves.py` and the host tests in `src/tests/` on GitHub
+(`.github/workflows/check.yml`).
 `src/caves.map` records which bytes of the game's free areas each patch owns, and those of other GTA VI mods.
 
 ## Credits
