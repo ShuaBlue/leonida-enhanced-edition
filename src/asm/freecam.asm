@@ -117,6 +117,9 @@ pad_hook:
 .sup:   bt      eax, ecx
         jnc     .sup2
         mov     dword [rdi+0x48+rcx*4], 0       ; and their analog value (bits 0..15)
+        cmp     ecx, 2
+        jae     .sup2
+        mov     dword [rdi+0x44C+rcx*4], 0      ; L2 / R2 (bits 0, 1): their second copy too (+0x44C, +0x450)
 .sup2:  inc     ecx
         cmp     ecx, 16
         jb      .sup
