@@ -3659,6 +3659,12 @@ static uint64_t patch_game(pid_t pid, int n) {
         }
         if (apply_group(base, g)) { skipped++; continue; }
         lg("%s: applied", g->name); ok++;
+        if (g->l == gX && g_late) {   /* console test 1, launch B: CE-108255-1 at Close Game */
+            lg("%s: came late. The game mounts its save test slot about 8 s after it starts; mounted before this byte"
+               " changed, the slot's update stays open and blocks the suspend at Close Game (SYSTEM_SUSPEND_BLOCK_TIMEOUT,"
+               " CE-108255-1). Save before closing; the next GTA start is covered.", g->name);
+            late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
+        }
         if (g->l == gNB) {                     /* No Bloom alone needs No lens flare's force line (shared) */
             struct pgroup f = { "", 0, 1, &gL[2] };
             if (group_state(base, &f) == S_ORIG && !apply_group(base, &f)) lg("No Bloom: force line added");
