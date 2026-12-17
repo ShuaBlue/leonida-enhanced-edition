@@ -274,6 +274,10 @@ static int tab_obj_ours(const struct pline *l, const uint8_t *cur, const uint8_t
     }
     return sig > 0;
 }
+/* Custom radio's "current track" site: the group's bytes jump to the notrack cave; once the radio runs, ri_song moves
+   it on to RI_BLANK (0xE802400, own memory block). Both are ours (a payload restart mid-game finds the second). */
+#define NOTRACK_SITE 0x1B482B0u
+static const uint8_t RI_BLANK_JMP[7] = { 0xe9, 0x4b, 0xa1, 0xcb, 0x0c, 0x90, 0x90 };  /* site -> RI_BLANK */
 static uint32_t g_odd_rva;    /* group_state: first line neither original nor ours (log of a mixed group) */
 static int group_state(uint64_t base, const struct pgroup *g) {
     int orig = 0, done = 0;
@@ -284,7 +288,8 @@ static int group_state(uint64_t base, const struct pgroup *g) {
         hexb(l->orig, o, sizeof o); hexb(l->new_, nw, sizeof nw);
         if (phys_rw(base + l->rva, cur, l->n, 0)) return S_FAIL;
         if (!memcmp(cur, o, l->n)) orig++;
-        else if (!memcmp(cur, nw, l->n) || (g->l == g_names && tab_obj_ours(l, cur, nw))) done++;
+        else if (!memcmp(cur, nw, l->n) || (g->l == g_names && tab_obj_ours(l, cur, nw)) ||
+                 (g->l == gCRG && l->rva == NOTRACK_SITE && l->n == 7 && !memcmp(cur, RI_BLANK_JMP, 7))) done++;
         else if (!g_odd_rva) g_odd_rva = l->rva;
     }
     return orig == g->n ? S_ORIG : done == g->n ? S_DONE : S_MIXED;
@@ -1885,7 +1890,6 @@ static void ri_install(void) {
    unlocked station pointer (bss RI_BLANK_ST, written here) and otherwise chains to the notrack cave 0xE802170
    (Custom radio group: site 0x1B482B0 -> 0xE802170). All 19 callers handle NULL. */
 #define RI_BLANK    0xE802400u     /* own memory block (was 0x8F6AFE0) */
-#define NOTRACK_SITE 0x1B482B0u
 /* v2 (37 B, runs/radiomulti/blank2/blank2.asm): also NULL for the live label hop station (own RI_BLANK_HOP, 0 = none), so
    the hop never shows that station's own song title under Custom (flicker, console 2026-12-03) */
 #define RI_BLANK_HOP 0xE802438u
@@ -1893,7 +1897,6 @@ static const uint8_t RI_BLANK_CODE[37] = { 0x48, 0x8b, 0x05, 0x71, 0x4a, 0xfc, 0
                                            0x25, 0x00, 0x00, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x08, 0x48, 0x39, 0xc7, 0x75, 0x03, 0x31,
                                            0xc0, 0xc3, 0xe9, 0x4b, 0xfd, 0xff, 0xff };
 static const uint8_t NOTRACK_JMP[7] = { 0xe9, 0xbb, 0x9e, 0xcb, 0x0c, 0x90, 0x90 };   /* Custom radio group: site -> notrack cave 0xE802170 */
-static const uint8_t RI_BLANK_JMP[7] = { 0xe9, 0x4b, 0xa1, 0xcb, 0x0c, 0x90, 0x90 };  /* site -> RI_BLANK */
 static int g_ri_blank;                        /* 0 not yet, 1 in, -1 off */
 static void ri_song(void) {
     if (!g_ri_st) return;
@@ -3612,7 +3615,8 @@ static uint64_t patch_game(pid_t pid, int n) {
             if (g->name[0] == '4') { uint8_t lock = 3; phys_rw(base + 0xe7bbb08, &lock, 1, 1); }   /* 3 vblanks at 120 Hz = 40 */
         }
     }
-    if (skipped) notify("%d patches applied, %d skipped (see /data/leonida-ee/payload.log)", ok + already, skipped);
+    if (skipped) notify("%d patches in place, %d skipped (see /data/leonida-ee/payload.log)", ok + already, skipped);
+    else if (!ok && already) notify("%d patches already in place (an earlier run patched this game)", already);
     else notify("%d patches applied", ok + already);
     lg("done: %d applied, %d already, %d skipped, %d later", ok, already, skipped, later);
     return base;
