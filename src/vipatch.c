@@ -420,12 +420,20 @@ static int g_own_claimed;                     /* 1 = the pad thread took the las
 #define OWN_LATER (-1)                        /* own_load / own_ensure: not now, try again */
 #define OWN_NEVER (-2)                        /* own_load: the site or the loader cave is not ours to use */
 #define OWN_HUNG  (-3)                        /* own_load: the pad thread took the call and had not returned after 5 s */
+/* own_ensure can wait for seconds (loader calls, mprotect tries) while game_loop's 50 ms check does not run: before
+   every write and in every wait it checks that the game is still the same process, so it never writes through the
+   page tables of a game that closed (review 2b S2). game_loop sees g_own_gone and resets. */
+static int g_own_gone;
+static int own_gone(pid_t pid) {
+    if (!g_own_gone && proc_cr3(pid) != g_cr3) { g_own_gone = 1; lg("Own block: the game closed or changed during the set-up: stopped"); }
+    return g_own_gone;
+}
 /* the CPad::Update site is code the pad thread runs every frame: written only with the game's threads stopped */
 static int own_site_write(pid_t pid, uint64_t a, const void *b, size_t n) {
-    if (kill(pid, SIGSTOP)) return -1;
+    if (own_gone(pid) || kill(pid, SIGSTOP)) return -1;
     usleep(10000);                                             /* a moment for every thread to reach the stop */
-    int r = phys_rw(a, (void *)b, n, 1);
-    kill(pid, SIGCONT);
+    int r = own_gone(pid) ? -1 : phys_rw(a, (void *)b, n, 1);
+    kill(pid, SIGCONT);                                        /* always after a stop, also when the game is gone */
     return r;
 }
 /* one call fn(OWN, OWN_SZ, prot, flags, -1, 0) through the loader on the pad thread (fn = mmap, or the exec test);
@@ -442,16 +450,19 @@ static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64
     for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); return OWN_NEVER; }
     struct { uint64_t fn; uint32_t req, prot; uint64_t res; } st = { mm, 0, prot, 0 };
     uint32_t req = 1;
+    if (own_gone(pid)) return OWN_LATER;
     if (phys_rw(base + OL_CAVE, cave, (size_t)n, 1) || phys_rw(base + OL_S, &st, sizeof st, 1) ||
         phys_rw(base + OL_S + 8, &req, 4, 1)) { lg("Own block: loader write failed"); return OWN_LATER; }
     if (own_site_write(pid, base + OL_SITE, jmp, 7)) {
+        if (own_gone(pid)) return OWN_LATER;
         own_site_write(pid, base + OL_SITE, OL_ORIG, 7); lg("Own block: pad site write failed (errno %d)", errno); return OWN_LATER;
     }
     int64_t t0 = now_ms();
-    while (now_ms() - t0 < 5000 && !phys_rw(base + OL_S + 8, &req, 4, 0) && req != 2) usleep(10000);
+    while (now_ms() - t0 < 5000 && !own_gone(pid) && !phys_rw(base + OL_S + 8, &req, 4, 0) && req != 2) usleep(10000);
+    if (own_gone(pid)) return OWN_LATER;
     if (own_site_write(pid, base + OL_SITE, OL_ORIG, 7)) lg("Own block: pad site not put back (the loader stays idle there)");
     usleep(100000);                                            /* let threads already inside get out */
-    if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
+    if (own_gone(pid) || phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
     if (req == 1) { uint32_t z = 0; phys_rw(base + OL_S + 8, &z, 4, 1); }
     if (req != 2) {
         lg("Own block: the pad thread did not run the loader (state %u, %lld ms)", req, (long long)(now_ms() - t0));
@@ -466,6 +477,7 @@ static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64
    test 2, L3: once in 13 launches, while the game set up its save data). A moment later it finds the entry. */
 static int own_protect(pid_t pid, uint64_t blk) {
     for (int i = 0, wait = 20; ; i++, wait *= 2) {
+        if (own_gone(pid)) return -1;
         errno = 0;
         int mp = kernel_mprotect(pid, (intptr_t)blk, OWN_SZ, PROT_READ | PROT_WRITE | PROT_EXEC);
         if (!mp) { if (i) lg("Own block: kernel_mprotect worked on try %d", i + 1); return 0; }
@@ -484,7 +496,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
     static uint8_t page[0x4000];
     uint64_t blk = base + OWN_RVA, mm = 0, r = (uint64_t)-1;
     int touch = 1;                                /* 0 = an earlier run's block: its pages are present, its content kept */
-    g_own = 0;
+    g_own = 0; g_own_gone = 0;
     if (!g_own_mapped) {
         /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with
            the page walk: kernel_proc_copyout also "succeeds" on an unmapped address (console, 2026-12-02). */
@@ -500,6 +512,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
                 used = in_own(&GROUPS[i]) && group_state(base, &GROUPS[i]) == S_DONE;
             if (mk == OWN_MAGIC || used) {
                 int mp = own_protect(pid, blk);   /* only a second hand here */
+                if (own_gone(pid)) return OWN_LATER;
                 lg("Own block: already in the game at %llx, %s (mprotect %d)", (unsigned long long)blk,
                    mk == OWN_MAGIC ? "exec test passed in an earlier run" : "an earlier run's mod runs from it", mp);
                 return g_own = 1;
@@ -534,6 +547,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
         }
     }
     int mp = own_protect(pid, blk);               /* always: RWX from mmap may not be executable */
+    if (own_gone(pid)) return OWN_LATER;
     int wr = 0, pr = 0;
     uint32_t chk = 0;
     if (touch) {
@@ -550,7 +564,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
        passed test writes the proof mark that a payload restart in this game trusts. */
     static const uint8_t T[] = { 0xb8, 0x32, 0x50, 0x49, 0x56, 0xf0, 0xff, 0x05, 0xf4, 0x00, 0x00, 0x00, 0xc3 };
     uint64_t ta = base + OWN_TEST, tr = 0; uint32_t cnt = 0;
-    if (phys_rw(ta, (void *)T, sizeof T, 1) || phys_rw(ta + 0x100, &cnt, 4, 1)) return OWN_LATER;
+    if (own_gone(pid) || phys_rw(ta, (void *)T, sizeof T, 1) || phys_rw(ta + 0x100, &cnt, 4, 1)) return OWN_LATER;
     lg("Own block: exec test at %llx...", (unsigned long long)ta);
     int lr = own_load(pid, base, ta, 0, &tr);
     if (lr == OWN_LATER) return OWN_LATER;                   /* the stub did not run: nothing learned, again */
@@ -558,6 +572,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
         lg("Own block: exec test FAILED (rc %d, rax %llx, counter %u): mods in the block are off", lr, (unsigned long long)tr, cnt); return 0;
     }
     uint64_t mk = OWN_MAGIC;
+    if (own_gone(pid)) return OWN_LATER;
     if (phys_rw(base + OWN_MARK, &mk, 8, 1)) lg("Own block: proof mark not written (a payload restart will test the block again)");
     lg("Own block: exec test OK (code in the block runs on the pad thread)");
     return g_own = 1;
@@ -3573,6 +3588,7 @@ static void own_tick(void) {
         if (n <= 0 || n != last_n) { last_n = n; return; }
     } else if (now_ms() < g_own_retry_at) return;
     int r = own_ensure(g_pid, g_base);
+    if (g_own_gone) return;                             /* game closed mid set-up: game_loop ends, the next game starts over */
     if (r < 0 && ++g_own_tries < OWN_TRIES) {           /* mods in the block (and the rows that use it) keep waiting */
         int64_t d = 1000LL << (g_own_tries - 1);        /* 1, 2, 4, 8, 16 s */
         g_own_retry_at = now_ms() + d;
@@ -3640,6 +3656,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             g_cave = c;
         }
         own_tick();
+        if (g_own_gone) break;                         /* the set-up saw the game close: no tick may walk its page tables */
         rain_tick();
         wf_tick();
         fov_tick();
@@ -3657,7 +3674,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         }
         if (!alive) break;
     }
-    g_game = g_cave = 0; g_mem_t = g_mem_p = 0; g_own = g_own_pending = g_own_tries = g_own_mapped = g_own_claimed = 0;
+    g_game = g_cave = 0; g_mem_t = g_mem_p = 0; g_own = g_own_pending = g_own_tries = g_own_mapped = g_own_claimed = g_own_gone = 0;
     if (g_rc_play) { player_cmd("pause"); g_rc_play = 0; lg("Radio: game closed while Custom played: player pause"); }
     lg("GTA VI closed: waiting for the next launch");
 }
@@ -3743,7 +3760,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     if (!base || !g_cr3) { notify("could not reach the game"); return 0; }
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
-    g_own = 0; g_own_pending = 1; g_own_tries = g_own_mapped = g_own_claimed = 0;
+    g_own = 0; g_own_pending = 1; g_own_tries = g_own_mapped = g_own_claimed = g_own_gone = 0;
     names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;
