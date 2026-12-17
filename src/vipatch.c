@@ -3592,15 +3592,22 @@ static uint64_t patch_game(pid_t pid, int n) {
     names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;
-    int st[48];
+    int st[48], xi = -1, xr = 0;   /* Close game fix: its group index once written in the wait below, apply result */
     /* wait until the code is loaded: every group either original or already patched (max 60 s). In a game that was
-       already running its code is loaded, so a mixed group will stay mixed: 2 s, then on (it is skipped below). */
+       already running its code is loaded, so a mixed group will stay mixed: 2 s, then on (it is skipped below).
+       The Close game fix is written inside this wait, the moment its byte reads original: it must be in before the
+       game's save test mount (about 8 s after launch; console test 1, CE-108255-1 at Close Game), so no other group,
+       mixed or not yet loaded, may hold it up. */
     int64_t w0 = now_ms(), mixed_since = -1;
     while (now_ms() - w0 < 60000) {
         int fail = 0, mixed = 0;
         for (int i = 0; i < n; i++) {
             if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
             st[i] = group_state(base, &GROUPS[i]);
+            if (GROUPS[i].l == gX && st[i] == S_ORIG && xi < 0) {
+                xi = i; xr = apply_group(base, &GROUPS[i]);
+                if (!xr) { st[i] = S_DONE; lg("%s: applied, first (%lld ms into the wait for the game's code)", GROUPS[i].name, (long long)(now_ms() - w0)); }
+            }
             if (GROUPS[i].l == g_names && st[i] == S_MIXED && tab_area(base, &(uint32_t){0}, &(uint8_t){0}) > 0) continue;   /* another mod's or an older tab: skipped below, no wait */
             fail |= st[i] == S_FAIL; mixed |= st[i] == S_MIXED;
         }
@@ -3614,6 +3621,17 @@ static uint64_t patch_game(pid_t pid, int n) {
     for (int i = 0; i < n; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (!g_on[i]) continue;
+        if (i == xi) {                    /* Close game fix, written in the wait above */
+            if (xr) { skipped++; continue; }
+            ok++;
+            if (g_late) {   /* console test 1, launch B: CE-108255-1 at Close Game */
+                lg("%s: came late. The game mounts its save test slot about 8 s after it starts; mounted before this byte"
+                   " changed, the slot's update stays open and blocks the suspend at Close Game (SYSTEM_SUSPEND_BLOCK_TIMEOUT,"
+                   " CE-108255-1). Save before closing; the next GTA start is covered.", g->name);
+                late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
+            }
+            continue;
+        }
         if (g->l == gV) {                 /* FOV and Ultrawide share the projection hook: Ultrawide wins */
             int uw = 0;
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
@@ -3659,12 +3677,6 @@ static uint64_t patch_game(pid_t pid, int n) {
         }
         if (apply_group(base, g)) { skipped++; continue; }
         lg("%s: applied", g->name); ok++;
-        if (g->l == gX && g_late) {   /* console test 1, launch B: CE-108255-1 at Close Game */
-            lg("%s: came late. The game mounts its save test slot about 8 s after it starts; mounted before this byte"
-               " changed, the slot's update stays open and blocks the suspend at Close Game (SYSTEM_SUSPEND_BLOCK_TIMEOUT,"
-               " CE-108255-1). Save before closing; the next GTA start is covered.", g->name);
-            late_note("the Close game fix came too late (Close Game may end in CE-108255-1: save first)");
-        }
         if (g->l == gNB) {                     /* No Bloom alone needs No lens flare's force line (shared) */
             struct pgroup f = { "", 0, 1, &gL[2] };
             if (group_state(base, &f) == S_ORIG && !apply_group(base, &f)) lg("No Bloom: force line added");
