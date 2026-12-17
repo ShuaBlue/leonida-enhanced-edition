@@ -15,6 +15,9 @@ writes anything; on any other version the patches are skipped and the log says s
 
 Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsPLK (the Y2JB autoloader bundles it):
 
+To get updates in Payload Manager, add this source (Settings, Manage Sources):
+`https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
+
 1. Download `leonida-ee.elf` from the [latest release](https://github.com/lowbit/leonida-enhanced-edition/releases/latest).
    The release lists its SHA-256.
 2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.

@@ -48,3 +48,11 @@ jobs:
             gh release create "$GITHUB_REF_NAME" src/leonida-ee.elf src/leonida-ee.elf.sha256 \
               --title "Leonida Enhanced Edition $GITHUB_REF_NAME" --notes-file notes.md
           fi
+
+  # Payload Manager source files (payloads.json, icons.json), after the ELF is on the release. See payload-manager.yml
+  # for why this is a call and not a `release: published` trigger.
+  catalog:
+    needs: build
+    uses: ./.github/workflows/payload-manager.yml
+    with:
+      tag: ${{ github.ref_name }}

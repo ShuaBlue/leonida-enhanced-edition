@@ -1,0 +1,47 @@
+# Attaches payloads.json and icons.json to a release, so Payload Manager users can add
+# https://github.com/<repo>/releases/latest/download/payloads.json as a source.
+#
+# release.yml calls this after it has uploaded leonida-ee.elf. A `release: published` trigger would never fire for
+# those releases: release.yml creates them with the GITHUB_TOKEN, and events caused by that token start no other
+# workflows. Calling it from release.yml also orders it after the upload, so the ELF is always there to hash.
+# workflow_dispatch rebuilds the catalog for an existing tag by hand.
+name: payload-manager
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to (re)build the catalog for, e.g. v1.0.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      # The script and icon come from the commit this workflow runs at, not from the tag: tags made before this
+      # workflow existed (v1.0.0) have neither.
+      - uses: actions/checkout@v4
+
+      - name: Download leonida-ee.elf
+        run: gh release download "$TAG" -R "$REPO" -p leonida-ee.elf -D dl --clobber
+
+      - name: Build catalog
+        run: |
+          DATE=$(gh release view "$TAG" -R "$REPO" --json publishedAt --jq '.publishedAt[:10]')
+          python3 -B .github/scripts/pldmgr_catalog.py --repo "$REPO" --tag "$TAG" \
+            --date "$DATE" --elf dl/leonida-ee.elf --icon images/icon-pm.png --out out
+
+      - name: Attach to the release
+        run: gh release upload "$TAG" -R "$REPO" out/payloads.json out/icons.json --clobber
