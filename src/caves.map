@@ -103,3 +103,4 @@ own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | asm/store
 own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | Back button row (24 B) + box text 0xE803200..0xE803600 (store_tick, store.txt)
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | asm/store_notice.asm: tun 52 B (Store page wait tunable 0xA30317CF answers 0 after a Store selection)
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel label buffers RI_LBL_A / RI_LBL_B, 0x100 each (moved from bss 0xE7C6D80 / 0xE7C6E80 for the playlist hint)
+own    | 0xE83F000 | 0xE840000   | Own block loader       |          | vipatch.c own_ensure: exec test stub OWN_TEST + counter (+0x100), proof mark OWN_MARK (+0x200), touch check (last 4 B)

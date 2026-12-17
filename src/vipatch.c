@@ -399,9 +399,12 @@ static int fov_write(int t, int p) {               /* two u32 writes + read back
    Console, 2026-12-02: a block made by ptrace from a stopped game thread worked, but the next
    save load never finished (black screen), with or without the block kept: the hijacked thread was left broken.
    Made once the game has finished starting (own_tick: timecycle modifier table loaded and stable, i.e. main menu).
-   A payload sent again while the game runs finds the block and keeps it. */
+   A payload sent again while the game runs finds the block and keeps it if it is proven to run code (OWN_MARK). */
 #define OWN_RVA   0xE800000u
 #define OWN_SZ    0x40000u
+#define OWN_TEST  0xE83F000u                  /* exec test stub (13 B), its counter at +0x100 (last page of the block) */
+#define OWN_MARK  0xE83F200u                  /* u64 OWN_MAGIC: written only after a passed exec test in this game */
+#define OWN_MAGIC 0x4b4f4b434f4c424full       /* "OBLOCKOK" */
 #define OL_CAVE   0x8F69380u                  /* asm/ownload.asm (outside LPZ Framegen's 0x8F6A600..0x8F6BD31) */
 #define OL_SITE   0x8412402u                  /* CPad::Update after scePadReadState (the Gyro aim site) */
 #define OL_S      0xE7C5500u                  /* {u64 mmap, u32 req, u32 prot, u64 result} */
@@ -471,10 +474,16 @@ static int own_protect(pid_t pid, uint64_t blk) {
         usleep((useconds_t)wait * 1000);
     }
 }
+static int lines_in_own(const struct pline *l, int n) {
+    for (int i = 0; i < n; i++) if (l[i].rva >= OWN_RVA && l[i].rva < OWN_RVA + OWN_SZ) return 1;
+    return 0;
+}
+static int in_own(const struct pgroup *g) { return lines_in_own(g->l, g->n); }
 /* 1 = block ready, 0 = not (mods in it are skipped), OWN_LATER = not now: own_tick tries again with a backoff */
 static int own_ensure(pid_t pid, uint64_t base) {
     static uint8_t page[0x4000];
     uint64_t blk = base + OWN_RVA, mm = 0, r = (uint64_t)-1;
+    int touch = 1;                                /* 0 = an earlier run's block: its pages are present, its content kept */
     g_own = 0;
     if (!g_own_mapped) {
         /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with
@@ -482,48 +491,65 @@ static int own_ensure(pid_t pid, uint64_t base) {
         int present = 1; uint8_t b;
         for (uint64_t o = 0; o < OWN_SZ && present; o += sizeof page) present = !phys_rw(blk + o, &b, 1, 0);
         if (present) {
-            int mp = own_protect(pid, blk);
-            lg("Own block: already in the game at %llx (mprotect %d)", (unsigned long long)blk, mp);
-            return g_own = 1;                     /* made RWX by the game's mmap: mprotect is only a second hand */
-        }
-        if (g_own_claimed) {                      /* the last try's mmap call was still running: its result now */
-            uint32_t req = 0;
-            if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
-            if (req == 3) { lg("Own block: the pad thread is still in the earlier mmap call"); return OWN_LATER; }
-            g_own_claimed = 0;
-            if (req == 2) { phys_rw(base + OL_S + 16, &r, 8, 0); lg("Own block: the earlier mmap call returned %llx", (unsigned long long)r); }
-        }
-        if (r != blk) {
-            static const char *const kl[] = { "libkernel.sprx", "libkernel_web.sprx", "libkernel_sys.sprx" };
-            uint32_t h;
-            for (int i = 0; i < 3 && !mm; i++) if (!kernel_dynlib_handle(pid, kl[i], &h) && h) mm = (uint64_t)kernel_dynlib_dlsym(pid, h, "mmap");
-            if (!mm || (int64_t)mm < 0) { lg("Own block: libkernel's mmap not found yet"); return OWN_LATER; }
-            int lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE | PROT_EXEC, &r);
-            if (lr == OWN_HUNG) g_own_claimed = 1;
-            if (lr) return lr == OWN_NEVER ? 0 : OWN_LATER;
-            if (r != blk) {                       /* RWX refused: RW, then kernel_mprotect */
-                lg("Own block: RWX mmap refused (%llx): RW + kernel_mprotect", (unsigned long long)r);
-                lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE, &r);
+            /* present is not proof that it runs code: the earlier run may have touched it after every mprotect failed
+               (review 2b S1). Trusted only with the mark its exec test left, or with an earlier run's mod in place
+               (hooks of the running game already jump into it); otherwise mprotect and exec test again. */
+            uint64_t mk = 0; int used = 0;
+            phys_rw(base + OWN_MARK, &mk, 8, 0);
+            for (int i = 0; mk != OWN_MAGIC && !used && i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++)
+                used = in_own(&GROUPS[i]) && group_state(base, &GROUPS[i]) == S_DONE;
+            if (mk == OWN_MAGIC || used) {
+                int mp = own_protect(pid, blk);   /* only a second hand here */
+                lg("Own block: already in the game at %llx, %s (mprotect %d)", (unsigned long long)blk,
+                   mk == OWN_MAGIC ? "exec test passed in an earlier run" : "an earlier run's mod runs from it", mp);
+                return g_own = 1;
+            }
+            lg("Own block: already in the game at %llx, never proven executable: mprotect and exec test again", (unsigned long long)blk);
+            touch = 0;
+        } else {
+            if (g_own_claimed) {                      /* the last try's mmap call was still running: its result now */
+                uint32_t req = 0;
+                if (phys_rw(base + OL_S + 8, &req, 4, 0)) return OWN_LATER;
+                if (req == 3) { lg("Own block: the pad thread is still in the earlier mmap call"); return OWN_LATER; }
+                g_own_claimed = 0;
+                if (req == 2) { phys_rw(base + OL_S + 16, &r, 8, 0); lg("Own block: the earlier mmap call returned %llx", (unsigned long long)r); }
+            }
+            if (r != blk) {
+                static const char *const kl[] = { "libkernel.sprx", "libkernel_web.sprx", "libkernel_sys.sprx" };
+                uint32_t h;
+                for (int i = 0; i < 3 && !mm; i++) if (!kernel_dynlib_handle(pid, kl[i], &h) && h) mm = (uint64_t)kernel_dynlib_dlsym(pid, h, "mmap");
+                if (!mm || (int64_t)mm < 0) { lg("Own block: libkernel's mmap not found yet"); return OWN_LATER; }
+                int lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE | PROT_EXEC, &r);
                 if (lr == OWN_HUNG) g_own_claimed = 1;
                 if (lr) return lr == OWN_NEVER ? 0 : OWN_LATER;
+                if (r != blk) {                       /* RWX refused: RW, then kernel_mprotect */
+                    lg("Own block: RWX mmap refused (%llx): RW + kernel_mprotect", (unsigned long long)r);
+                    lr = own_load(pid, base, mm, PROT_READ | PROT_WRITE, &r);
+                    if (lr == OWN_HUNG) g_own_claimed = 1;
+                    if (lr) return lr == OWN_NEVER ? 0 : OWN_LATER;
+                }
             }
+            if (r != blk) { lg("Own block: mmap at %llx gave %llx: mods in the block are off", (unsigned long long)blk, (unsigned long long)r); return 0; }
+            g_own_mapped = 1;                     /* from here a retry starts at the mprotect: a second mmap would fail */
         }
-        if (r != blk) { lg("Own block: mmap at %llx gave %llx: mods in the block are off", (unsigned long long)blk, (unsigned long long)r); return 0; }
-        g_own_mapped = 1;                         /* from here a retry starts at the mprotect: a second mmap would fail */
     }
     int mp = own_protect(pid, blk);               /* always: RWX from mmap may not be executable */
-    int wr = 0;
-    memset(page, 0, sizeof page);
-    for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) wr |= kernel_proc_copyin(pid, page, (intptr_t)(blk + o), sizeof page);
-    uint32_t chk = 1;                             /* touched even when mprotect failed: a payload restart then finds the block */
-    int pr = phys_rw(blk + OWN_SZ - 4, &chk, 4, 0);
+    int wr = 0, pr = 0;
+    uint32_t chk = 0;
+    if (touch) {
+        memset(page, 0, sizeof page);
+        for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) wr |= kernel_proc_copyin(pid, page, (intptr_t)(blk + o), sizeof page);
+        chk = 1;                                  /* touched even when mprotect failed: a payload restart then finds the block */
+        pr = phys_rw(blk + OWN_SZ - 4, &chk, 4, 0);
+    }
     lg("Own block: %llx..%llx (RVA %x), mprotect %d, touch %d, phys_rw %d", (unsigned long long)blk,
        (unsigned long long)(blk + OWN_SZ), OWN_RVA, mp, wr, pr);
     if (mp || wr || pr || chk) return OWN_LATER;
     /* exec test: the pad thread runs a stub from the block (mov eax, MAGIC; lock inc dword [counter]; ret) before any
-       mod is put there. A crash right after "exec test" in the log = the block's pages are not executable. */
+       mod is put there. A crash right after "exec test" in the log = the block's pages are not executable. Only a
+       passed test writes the proof mark that a payload restart in this game trusts. */
     static const uint8_t T[] = { 0xb8, 0x32, 0x50, 0x49, 0x56, 0xf0, 0xff, 0x05, 0xf4, 0x00, 0x00, 0x00, 0xc3 };
-    uint64_t ta = blk + OWN_SZ - 0x1000, tr = 0; uint32_t cnt = 0;
+    uint64_t ta = base + OWN_TEST, tr = 0; uint32_t cnt = 0;
     if (phys_rw(ta, (void *)T, sizeof T, 1) || phys_rw(ta + 0x100, &cnt, 4, 1)) return OWN_LATER;
     lg("Own block: exec test at %llx...", (unsigned long long)ta);
     int lr = own_load(pid, base, ta, 0, &tr);
@@ -531,14 +557,11 @@ static int own_ensure(pid_t pid, uint64_t base) {
     if (lr || phys_rw(ta + 0x100, &cnt, 4, 0) || (uint32_t)tr != 0x56495032u || cnt != 1) {
         lg("Own block: exec test FAILED (rc %d, rax %llx, counter %u): mods in the block are off", lr, (unsigned long long)tr, cnt); return 0;
     }
+    uint64_t mk = OWN_MAGIC;
+    if (phys_rw(base + OWN_MARK, &mk, 8, 1)) lg("Own block: proof mark not written (a payload restart will test the block again)");
     lg("Own block: exec test OK (code in the block runs on the pad thread)");
     return g_own = 1;
 }
-static int lines_in_own(const struct pline *l, int n) {
-    for (int i = 0; i < n; i++) if (l[i].rva >= OWN_RVA && l[i].rva < OWN_RVA + OWN_SZ) return 1;
-    return 0;
-}
-static int in_own(const struct pgroup *g) { return lines_in_own(g->l, g->n); }
 
 /* Settings > Camera > LEONIDA > "Third Person Field of View" (our own menu row, group Unlock hidden settings):
    value v 0..74 -> 30 + 5*v percent (14 = 100 %). While the row is in the game it drives the FOV, fov.txt is ignored. */
