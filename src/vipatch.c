@@ -454,8 +454,9 @@ static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64
     if (phys_rw(base + OL_CAVE, cave, (size_t)n, 1) || phys_rw(base + OL_S, &st, sizeof st, 1) ||
         phys_rw(base + OL_S + 8, &req, 4, 1)) { lg("Own block: loader write failed"); return OWN_LATER; }
     if (own_site_write(pid, base + OL_SITE, jmp, 7)) {
+        int e = errno;                                         /* the failed write's, not the restore's */
         if (own_gone(pid)) return OWN_LATER;
-        own_site_write(pid, base + OL_SITE, OL_ORIG, 7); lg("Own block: pad site write failed (errno %d)", errno); return OWN_LATER;
+        own_site_write(pid, base + OL_SITE, OL_ORIG, 7); lg("Own block: pad site write failed (errno %d)", e); return OWN_LATER;
     }
     int64_t t0 = now_ms();
     while (now_ms() - t0 < 5000 && !own_gone(pid) && !phys_rw(base + OL_S + 8, &req, 4, 0) && req != 2) usleep(10000);
@@ -659,13 +660,14 @@ static uint32_t g_wx_last = 0; static int64_t g_wx_next = 0;
 static void wxpin_save(uint32_t v, int idx) {
     FILE *f = fopen(WXPIN, "w");
     if (f) { fprintf(f, "%d %lld %u %d\n", (int)g_pid, (long long)g_gta_start.tv_sec, v, idx); fclose(f); }
+    else lg("Weather row: " WXPIN " not written (errno %d): a payload restart will clear the row", errno);
 }
 /* the row value of an earlier payload run in this game whose pin is still on (or still asked for), else 0 */
 static uint32_t wxpin_ours(void) {
     FILE *f = fopen(WXPIN, "r"); int pid = 0, idx = -1; long long t = 0; unsigned v = 0;
     if (!f) return 0;
     int k = fscanf(f, "%d %lld %u %d", &pid, &t, &v, &idx); fclose(f);
-    if (k != 4 || pid != (int)g_pid || !t || t != (long long)g_gta_start.tv_sec || !v || v > 17 || idx < 0) { unlink(WXPIN); return 0; }
+    if (k != 4 || pid != (int)g_pid || !t || t != (long long)g_gta_start.tv_sec || !v || v > 17 || idx < 0 || idx != wx_index((int)v)) { unlink(WXPIN); return 0; }
     int32_t p = -1; uint32_t q = 0;
     if (phys_rw(g_base + W_ + 0x34C, &p, 4, 0) || phys_rw(g_base + RQ_WEATHER, &q, 4, 0)) return 0;
     if (p == idx || q == (uint32_t)idx + 1) return v;
@@ -831,7 +833,10 @@ static void tog_tick(void) {
     for (int i = 0; i < NTOG; i++) {
         const struct vtog *t = &TOG[i];
         if (!row_here(t->title_rva, joaat_l(t->key))) { g_tog_last[i] = -1; continue; }
-        if (g_own_pending && lines_in_own(t->l, t->n)) continue;   /* Gyro aim: its code goes in the own block, made first */
+        if (g_own_pending && lines_in_own(t->l, t->n)) {          /* Gyro aim: its code goes in the own block, made first */
+            if (g_tog_last[i] != -2) { lg("%s row: waits for the own memory block", t->name); g_tog_last[i] = -2; }   /* once per menu visit */
+            continue;
+        }
         if (t->cfg) {                                                          /* start-only patch: the row = settings.txt */
             int gi = cfg_index(t->name); if (gi < 0) continue;
             uint8_t v = 0;
@@ -3579,13 +3584,13 @@ static void rows_tick(void) {
    table filled and the same count two seconds running), then apply the enabled patches that live in it. A try that
    did not finish (OWN_LATER) is made again with a backoff while the game runs; everything that uses the block waits
    (g_own_pending) and comes up when it is made. Only after the last try do those mods go off, with one notification. */
+static int g_own_last_n = -1;                           /* own_tick: modifier count at the last check (reset per game) */
 static void own_tick(void) {
-    static int last_n = -1;
-    if (!g_own_pending) { last_n = -1; return; }
+    if (!g_own_pending) { g_own_last_n = -1; return; }
     if (!g_own_tries) {                                 /* first try: once the game has finished starting */
         struct cf_mem m = { cf_prd, cf_pwr, NULL, g_base };
         int n = cf_mods_count(&m);
-        if (n <= 0 || n != last_n) { last_n = n; return; }
+        if (n <= 0 || n != g_own_last_n) { g_own_last_n = n; return; }
     } else if (now_ms() < g_own_retry_at) return;
     int r = own_ensure(g_pid, g_base);
     if (g_own_gone) return;                             /* game closed mid set-up: game_loop ends, the next game starts over */
@@ -3596,7 +3601,7 @@ static void own_tick(void) {
         return;
     }
     if (r < 0) { lg("Own block: not made after %d tries: mods in the block are off this game", OWN_TRIES); r = 0; }
-    g_own_pending = 0; last_n = -1;
+    g_own_pending = 0; g_own_last_n = -1;
     int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0;
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
@@ -3615,7 +3620,7 @@ static void own_tick(void) {
         lg("%s: applied (own memory block)", g->name); ok++;
     }
     if (ok) memset(g_tog_last, 0xff, sizeof g_tog_last);   /* LEONIDA rows show the new state (Gyro Aim row: on) */
-    if (!g_own) notify("own memory block failed (see payload.log): Custom radio, Store notice, Gyro aim, 4 colour filters off this game.");
+    if (!g_own) notify("own memory block failed (see payload.log): the mods that use it are off this game.");
     else if (bad) notify("%d patches could not be added (see payload.log)", bad);
 }
 static void fov_tick(void) {
@@ -3760,7 +3765,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     if (!base || !g_cr3) { notify("could not reach the game"); return 0; }
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
-    g_own = 0; g_own_pending = 1; g_own_tries = g_own_mapped = g_own_claimed = g_own_gone = 0;
+    g_own = 0; g_own_pending = 1; g_own_tries = g_own_mapped = g_own_claimed = g_own_gone = 0; g_own_last_n = -1;
     names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;
