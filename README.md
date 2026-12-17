@@ -100,8 +100,8 @@ FOV=1
 | Feature | Key (default) | What it does | Tested |
 |---|---|---|---|
 | 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | pending |
-| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. Use 60 FPS or 40 FPS, not both. | pending |
-| 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz. | pending |
+| 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | pending |
+| 120 Hz | `120 Hz` (on) | The payload switches the video output to 120 Hz itself, so 60 fps frames are paced evenly. The screen must support 120 Hz, and the payload must be running before GTA starts. | pending |
 | 1080p / 720p | `1080p`, `720p` (off) | Render at 1080p or 720p instead of 1440p, for a steadier frame rate. Use one. | pending |
 | PS5 Pro preset (TAA / PSSR) | (off) | The base PS5 graphics preset on a PS5 Pro, for more fps. Use one. | pending (needs a PS5 Pro) |
 | PSSR auto exposure | (off) | PS5 Pro with PSSR: less sky flashing when driving fast. Does nothing on a base PS5. | pending (needs a PS5 Pro) |

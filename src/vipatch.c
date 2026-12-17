@@ -173,7 +173,7 @@ static const char CFG_HEAD[] =
     "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
     "# every time GTA VI starts (the payload stays running until rest mode / power off).\n"
     "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
-    "# 40 FPS needs 120 Hz output (the 120 Hz switch does it; on a 60 Hz TV it gives 20).\n"
+    "# 40 FPS needs 120 Hz output (the 120 Hz switch does it); without it 40 FPS is left out.\n"
     "# Use 60 FPS OR 40 FPS, not both.\n"
     "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
     "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
@@ -926,6 +926,12 @@ static void mb_tick(void) {
 #define HZ_GOTSF 0xA3EAAB8u         /* GOT slot: sceVideoOutSetFlipRate (its recalculation resets the output to 60 Hz) */
 #define HZ_S    0xE7C7E80u          /* bss: real, isp, cfg (u64), stat, r1, r2, handle (u32) */
 static int g_hz_state, g_pad_state, g_hz_arms; static int64_t g_hz_t0; static uint32_t g_hz_nre;
+static const char *g_hz_off;   /* why 120 Hz cannot come on in this launch; NULL = it can (or not known yet) */
+static char g_late_note[256];  /* patch_game: what a load after GTA's start costs this launch (one notification) */
+static void late_note(const char *part) {
+    size_t k = strlen(g_late_note);
+    snprintf(g_late_note + k, sizeof g_late_note - k, "%s%s", k ? ", " : "", part);
+}
 static int hz_wanted(void) { int gi = cfg_index("120 Hz"); return gi >= 0 && g_on[gi]; }
 /* called right after the game appeared, with the game stopped (SIGSTOP); resumes it briefly while libs load */
 static void hz_install(pid_t pid) {
@@ -948,6 +954,12 @@ static void hz_install(pid_t pid) {
     uint64_t cave = base + HZ_CAVE;
     if (slot == cave) { lg("120 Hz: hook already in"); return; }
     if (slot != (uint64_t)op) { lg("120 Hz: Open slot %llx is not libSceVideoOut %llx (other tool?): not touched", (unsigned long long)slot, (unsigned long long)op); return; }
+    if (g_late) {   /* the game opened its screen long ago: a hook now would not switch it (console test 1, launch B) */
+        g_hz_off = "the payload started after GTA";
+        lg("120 Hz: not this launch: GTA was already running when the payload started, so it had opened its screen"
+           " already. 120 Hz comes on at the next GTA start with the payload running before it.");
+        return;
+    }
     uint64_t v[3] = { slot, (uint64_t)isp, (uint64_t)cfg }; uint32_t z[4] = { 0, 0, 0, 0 }; uint64_t chk = 0;
     int st = lines_state(gHZ, 1);
     if (st != S_ORIG && st != S_DONE) { lg("120 Hz: cave area not free (state %d)", st); return; }
@@ -963,7 +975,7 @@ static void hz_install(pid_t pid) {
         else lg("120 Hz: %s hooked (120 Hz applied again after it)", RE[i].nm);
     }
     if (phys_rw(base + HZ_GOT, &cave, 8, 1) || phys_rw(base + HZ_GOT, &chk, 8, 0) || chk != cave) { lg("120 Hz: GOT write failed"); return; }
-    lg("120 Hz: Open hooked before the game opened VideoOut (open %llx isp %llx cfg %llx)", (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
+    lg("120 Hz: Open hooked at game start, before the game opened VideoOut (open %llx isp %llx cfg %llx)", (unsigned long long)op, (unsigned long long)isp, (unsigned long long)cfg);
 }
 /* 120 Hz + 60 FPS pacing (issue #111: flicker on a PS5 Pro): with frame lock auto the game shows each frame for
    60 / fps refreshes (0x44A326D, clamp 1..4; two more copies). Our 60 FPS sets fps = 60, so at 120 Hz that is 1 refresh
@@ -991,6 +1003,37 @@ static void hz_pacing(void) {
     phys_rw(g_base + FRAMELOCK, &ff, 1, 1);
     lg("120 Hz pacing: each 60 FPS frame on 2 refreshes (frame lock was 0x%02x, set to auto)", lock);
 }
+/* 40 FPS = 3 refreshes per frame: 40 at 120 Hz, but 20 at 60 Hz. While 120 Hz is not on in this launch the group is
+   left out (taken out again if an earlier run put it in), so the game keeps its own 30 FPS. Returns 1 if 40 FPS is on
+   in settings.txt (so the player is told), 0 if there was nothing to do. */
+static int fps40_out(uint64_t base, const char *why) {
+    int gi = cfg_index("40 FPS");
+    if (gi < 0 || !g_on[gi]) return 0;
+    const struct pgroup *g = &GROUPS[gi];
+    if (group_state(base, g) != S_DONE) {
+        lg("40 FPS: left out this launch (120 Hz is not on: %s); at 60 Hz it would run at 20 FPS, so the game keeps its"
+           " own 30", why);
+        return 1;
+    }
+    int bad = 0;
+    for (int i = g->n - 1; i >= 0; i--) {   /* frame lock sites first */
+        uint8_t o[16]; int k = hexb(g->l[i].orig, o, sizeof o);
+        bad |= k != (int)g->l[i].n || phys_rw(base + g->l[i].rva, o, k, 1);
+    }
+    uint32_t us = 1000000 / 30; uint8_t ff = 0xFF;   /* the frame time the game computes at 30; lock back to auto */
+    phys_rw(base + 0xe3be220, &us, 4, 1);
+    phys_rw(base + FRAMELOCK, &ff, 1, 1);
+    lg("40 FPS: taken out again (120 Hz is not on: %s); at 60 Hz it would run at 20 FPS, the game runs at its own 30%s",
+       why, bad ? " (a write FAILED)" : "");
+    return 1;
+}
+/* 120 Hz could not be set up after the game started: say why, and take 40 FPS out */
+static void hz_failed(const char *why) {
+    g_hz_state = 3;
+    if (g_hz_off) return;                                   /* already said at game start */
+    g_hz_off = why;
+    if (fps40_out(g_base, why)) notify("120 Hz did not come on (%s): 40 FPS taken out, the game runs at 30", why);
+}
 static void hz_tick(void) {
     if (!hz_wanted() || g_hz_state > 2) return;
     if (g_hz_state == 2) {
@@ -1006,15 +1049,18 @@ static void hz_tick(void) {
     }
     uint64_t slot = 0;
     if (g_hz_state == 0) {
-        if (phys_rw(g_base + HZ_GOT, &slot, 8, 0) || slot != g_base + HZ_CAVE) { lg("120 Hz: not hooked this launch (send the payload before starting the game)"); g_hz_state = 3; return; }
+        if (phys_rw(g_base + HZ_GOT, &slot, 8, 0) || slot != g_base + HZ_CAVE) {
+            if (!g_hz_off) lg("120 Hz: not hooked this launch (send the payload before starting the game)");
+            hz_failed("not hooked this launch"); return;
+        }
         g_hz_state = 1; g_hz_t0 = now_ms(); return;
     }
     uint32_t r[4] = { 0, 0, 0, 0 };                                 /* stat, r1, r2, handle */
     if (phys_rw(g_base + HZ_S + 24, r, 16, 0)) return;
-    if (!r[0]) { if (now_ms() - g_hz_t0 > 60000) { lg("120 Hz: Open never ran"); g_hz_state = 3; } return; }
+    if (!r[0]) { if (now_ms() - g_hz_t0 > 60000) { lg("120 Hz: Open never ran"); hz_failed("the game did not open its screen through the hook"); } return; }
     lg("120 Hz: handle 0x%x IsOutputSupported = 0x%x ConfigureOutput = 0x%x", r[3], r[1], r[2]);
     g_hz_state = 2;
-    if (r[0] != 1) { lg("120 Hz: not supported by this display, staying at 60 Hz"); g_hz_state = 3; return; }
+    if (r[0] != 1) { lg("120 Hz: not supported by this display, staying at 60 Hz"); hz_failed("the display does not take 120 Hz"); return; }
     /* 40 FPS keeps its lock of 3 vblanks = 40 at 120 Hz (as with PS Patch System 120 Hz forced); 60 FPS gets
        hz_pacing() once 120 Hz is really on (after the first late call). */
     lg("120 Hz: on (one switch)");
@@ -3573,6 +3619,14 @@ static uint64_t patch_game(pid_t pid, int n) {
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
             if (uw) { lg("%s: off (an Ultrawide patch is on; they can't be used together)", g->name); continue; }
         }
+        if (g->l == gHZ && g_hz_off) { lg("%s: not this launch (%s)", g->name, g_hz_off); if (g_late) late_note("no 120 Hz"); continue; }
+        if (g->l == g40 && g_hz_off) {
+            if (fps40_out(base, g_hz_off)) {
+                if (g_late) late_note("40 FPS left out (it needs 120 Hz; the game runs at 30)");
+                else notify("40 FPS left out: it needs 120 Hz (%s). The game runs at 30.", g_hz_off);
+            }
+            continue;
+        }
         if (!g->n) { lg("%s: later, done by the payload once the game has started (data, no code bytes)", g->name); later++; continue; }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
         if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
@@ -3619,6 +3673,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     else if (!ok && already) notify("%d patches already in place (an earlier run patched this game)", already);
     else notify("%d patches applied", ok + already);
     lg("done: %d applied, %d already, %d skipped, %d later", ok, already, skipped, later);
+    if (g_late_note[0]) notify("started after GTA, so this launch: %s. Next time start GTA with the payload already running.", g_late_note);
     return base;
 }
 
@@ -3858,6 +3913,7 @@ int main(void) {
             for (int i = 0; i < ng; i++) lg("now %s=%d", GROUPS[i].name, g_on[i]);
             player_restart();                /* rescan: music added / USB plugged in while we waited */
         }
+        g_hz_off = hz_wanted() ? NULL : "120 Hz is off in settings.txt"; g_late_note[0] = 0;
         if (hz_wanted() && !kill(pid, SIGSTOP)) {   /* early, before the game opens the screen / sets up memory */
             g_pid = pid; g_cr3 = 0;
             if (hz_wanted()) hz_install(pid);          /* 120 Hz: hook sceVideoOutOpen */
