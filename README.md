@@ -143,9 +143,6 @@ the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40
 - Load the payload before you start GTA VI (autoload does that). Loaded after the game has started, it cannot turn
   on 120 Hz (so 40 FPS is left out too), and the Close game fix comes too late: Close Game can then end in
   CE-108255-1, so save first. A notification says so when this happens.
-- Close GTA VI before you put the console in rest mode. With the game open, a rest can hang the console in kstuff-ng's
-  unmount of the game's package (EchoStretch/kstuff-ng#51). It was seen with GTA VI installed as a fake package; the
-  hang is in kstuff-ng, not in the payload's code.
 - The first time the radio wheel opens in a game, Custom can show The Vault's icon; the Custom icon is there from the
   next opening. Name, song line and hints are right from the start.
 - A LEONIDA row's new value reaches the payload when you leave the settings menu, and a weather change takes effect
@@ -163,10 +160,9 @@ the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40
   Volume row keeps quick presses, the wheel names the station with one folder and with the radio off, cover art is
   asked for again when the wheel opens, R2 / L2 and the live song name work in a passenger seat.
 - Remote Play vibration fix: also patches the second place the game computes the vibration flag (0x8386047).
-- Custom radio no longer skips songs or falls back to another station when the game stops its hidden station (seen
-  after rest mode): the payload puts the station's state back and keeps vehicles on Custom. Tested by forcing the
-  stop; rest mode with the game open is still best avoided (see Known limits). When the game locks or hides the
-  station, Custom is put back on the wheel.
+- Custom radio no longer skips songs or falls back to another station when the game stops its hidden station: the
+  payload puts the station's state back and keeps vehicles on Custom. Tested by forcing the stop. When the game locks
+  or hides the station, Custom is put back on the wheel.
 - The radio wheel's hint says that L3 switches playlist and which playlist plays.
 - Custom radio's wheel label and song line come back after the game rebuilds its text, and two players no longer
   overlap at a song change (Custom was 4 to 8 dB louder for a second). Both were tested on VI-Patch builds of ours in
