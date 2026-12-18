@@ -59,6 +59,10 @@ static const uint64_t CA_H_STEP[2] = { 0x32841824BD58CAB9ull, 0x000004C77C66D4A4
 #define CA_TRIG_ON 100                    /* analog L2 / R2 press and release */
 #define CA_TRIG_OFF 60
 #define CA_PASS_REST_MS 1000              /* rest between two heap passes (class search, picker search) */
+/* Game paused: byte 1 of ui_time_flags (gta6re/atlas/input-ui.md 0xADB71AC; bit 0x100) is set with the pause menu
+   and with the PS button's menu (console 2026-12-18: picker 0x000, pause menu 0x10C, PS menu 0x100). The picker
+   takes no input then: its keys go back to the game and no step is made (a step's write would land, its pulse not). */
+#define CA_PAUSED  (0xADB71ACu + 1)
 #define CA_LEASE_RESET 0                  /* ca_fast sets the hook's dead man (+0x2C) back to this every 4 ms */
 
 struct ca_st {                            /* asm/cash_pad.asm state */
@@ -96,6 +100,7 @@ static struct {
     uint64_t calls_last; int calls_logged; /* hook call count at the last health check */
     uint32_t seq_last; int64_t seq_ms;    /* primary pad reads: when the count last moved */
     int64_t pend_ms; int pend_logged, set_logged, cap_logged;
+    int paused, paused_logged;            /* game paused over the open picker: hook inactive until it resumes */
 } g_ca;
 
 static void ca_reset(void) { memset(&g_ca, 0, sizeof g_ca); }
@@ -368,6 +373,7 @@ static void ca_stop(const char *why) {
     if (ca_set_active(0)) lg("ATM cash steps: the hook's own dead man gives the input back within a few seconds");
     lg("ATM cash steps: picker %s (amount $%d, opened at $%d, %d steps)", why, (int)g_ca.pk.amount, (int)g_ca.open_amt, g_ca.steps);
     g_ca.drive = 0; g_ca.miss = 0; g_ca.dir = 0; g_ca.l2 = g_ca.r2 = 0; g_ca.busy = 0; g_ca.pend_logged = g_ca.set_logged = 0;
+    g_ca.paused = g_ca.paused_logged = 0;
     g_ca.health_at = 0;                  /* a save load may come next: check the classes at once */
 }
 
@@ -380,6 +386,23 @@ static void ca_fast(void) {
         return;
     }
     g_ca.miss = 0; g_ca.pk = p;
+    uint8_t pz = 0;
+    if (ca_rd(g_base + CA_PAUSED, &pz, 1)) return;
+    if (pz) {                                      /* paused: the keys go back to the game, no step */
+        if (!g_ca.paused) {
+            g_ca.paused = 1; g_ca.dir = 0;
+            if (ca_set_active(0)) { ca_stop("left (paused)"); return; }
+            if (!g_ca.paused_logged) lg("ATM cash steps: game paused over the picker: its keys go back to the game until it resumes (logged once per picker)");
+            g_ca.paused_logged = 1;
+        }
+        return;
+    }
+    if (g_ca.paused) {                             /* resumed: drive again from a clean state */
+        if (ca_set_active(1)) { ca_stop("left (after a pause)"); return; }
+        int64_t t0 = now_ms();
+        g_ca.paused = 0; g_ca.dir = 0; g_ca.busy = 0; g_ca.done_ms = t0; g_ca.seq_ms = t0;
+        return;
+    }
     uint32_t z = CA_LEASE_RESET;
     if (ca_wr(g_base + CA_ST + 0x2C, &z, 4) || ca_rd(g_base + CA_ST, &s, sizeof s)) return;
     int64_t t = now_ms();
@@ -420,7 +443,8 @@ static void ca_tick(void) {
         struct ca_st s;
         if (!ca_rd(g_base + CA_ST, &s, sizeof s)) {
             if (s.active && !g_ca.drive) { lg("ATM cash steps: hook was hiding input with no picker open: cleared"); ca_set_active(0); }
-            if (s.calls == g_ca.calls_last && !g_ca.calls_logged) {
+            /* only once the classes are found: while the game loads it reads no pad for seconds */
+            if (g_ca.cls_ctrl && s.calls == g_ca.calls_last && !g_ca.calls_logged) {
                 lg("ATM cash steps: the hook was not called for 2 s (calls %llu): not in the pad read chain?", (unsigned long long)s.calls);
                 g_ca.calls_logged = 1;
             }
@@ -432,6 +456,8 @@ static void ca_tick(void) {
     if (!g_ca.cls_ctrl) { if (ca_resolve(t + 6)) { g_ca.health_at = 0; g_ca.sw_off = 0; g_ca.ncand = g_ca.nknown = 0; g_ca.pass_at = 0; } return; }
     if (!ca_heap()) return;
     if (!ca_find(t + 6)) return;
+    uint8_t pz = 0;
+    if (ca_rd(g_base + CA_PAUSED, &pz, 1) || pz) return;   /* paused: start driving once the game resumes */
     if (ca_set_active(1)) { g_ca.on = 0; lg("ATM cash steps: off for this game (the hook state cannot be written)"); return; }
     g_ca.drive = 1; g_ca.miss = 0; g_ca.steps = 0; g_ca.open_amt = g_ca.pk.amount; g_ca.dir = 0; g_ca.busy = 0; g_ca.done_ms = 0;
     g_ca.l2 = g_ca.r2 = 0; g_ca.seq_ms = t; g_ca.pend_logged = g_ca.set_logged = 0;
