@@ -44,7 +44,7 @@ The payload keeps its files in `/data/leonida-ee/`:
 - `migrated.txt` (what the takeover from VI-Patch did), `migrate-retry.txt` (steps still to retry) and `wxrow.pin`
   (the Weather row's pin across a payload restart): the payload's own, leave them alone.
 - `radio/`: music for the Custom station (MP3, FLAC, OGG, WAV). One folder level of playlists, each with an optional
-  `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive (Exfat or PS5 extended storage) works too.
+  `cover.png` or `cover.jpg`. A folder called `radio` on a USB drive or on PS5 extended storage works too.
 - `payload.log`: this session's log, every line with the time in the time zone named in its first line (the payload
   may only see UTC). `payload.log.1` is the session before.
 

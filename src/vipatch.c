@@ -207,7 +207,7 @@ static const char CFG_HEAD[] =
     "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
     "# Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
     "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
-    "# Radio: music in /data/leonida-ee/radio or USB:/radio (Exfat or PS5 extended storage) plays on the Custom station of the radio wheel.\n"
+    "# Radio: music in /data/leonida-ee/radio or in a radio folder on USB or extended storage plays on the Custom station of the radio wheel.\n"
     "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
     "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
     "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
