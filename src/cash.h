@@ -194,9 +194,9 @@ static int ca_resolve(int64_t until) {
         if (ca_rd(at, page, n)) { g_ca.res_off += n; g_ca.res_in = 0; continue; }
         for (size_t i = g_ca.res_in; ; i += 8) {
             if (i + 8 > n) { g_ca.res_off += n; g_ca.res_in = 0; break; }
-            if (now_ms() >= until) { g_ca.res_in = i; return 0; }
             uint64_t p = ca_u64(page, i), hd[6];
             if (p < 0x080000000000ull || p >= 0x090000000000ull || (p & 7)) continue;
+            if (i > g_ca.res_in && now_ms() >= until) { g_ca.res_in = i; return 0; }   /* time read only before a read */
             uint32_t k = (uint32_t)((p >> 3) * 0x9E3779B9u) & 2047u; int seen = 0;
             for (uint32_t s = 0; s < 32; s++) {
                 uint32_t j = (k + s) & 2047u;
@@ -388,7 +388,7 @@ static void ca_fast(void) {
     if (g_ca.busy && !busy) g_ca.done_ms = t;
     g_ca.busy = busy;
     if (busy && t - g_ca.pend_ms > 500 && !g_ca.pend_logged) {
-        lg("ATM cash steps: a pulse was not taken for 500 ms (hook calls %llu): is another pad hook in front of ours?", (unsigned long long)s.calls);
+        lg("ATM cash steps: a pulse was not taken for 500 ms (hook calls %llu): a system menu over the game, or another pad hook in front of ours?", (unsigned long long)s.calls);
         g_ca.pend_logged = 1;
     }
     if (s.seq != g_ca.seq_last) { g_ca.seq_last = s.seq; g_ca.seq_ms = t; }
@@ -415,6 +415,7 @@ static void ca_tick(void) {
             lg("ATM cash steps: the script heap or module moved (save load): looking again");
             if (g_ca.drive) ca_stop("lost");
             g_ca.cls_ctrl = g_ca.cls_step = 0; g_ca.nknown = g_ca.ncand = 0; g_ca.sw_off = 0; g_ca.pass_at = 0; g_ca.res_logged = 0;
+            g_ca.res_off = 0; g_ca.res_in = 0; g_ca.res_at = 0; memset(g_ca.seen, 0, sizeof g_ca.seen);
         }
         struct ca_st s;
         if (!ca_rd(g_base + CA_ST, &s, sizeof s)) {
@@ -431,7 +432,7 @@ static void ca_tick(void) {
     if (!g_ca.cls_ctrl) { if (ca_resolve(t + 6)) { g_ca.health_at = 0; g_ca.sw_off = 0; g_ca.ncand = g_ca.nknown = 0; g_ca.pass_at = 0; } return; }
     if (!ca_heap()) return;
     if (!ca_find(t + 6)) return;
-    if (ca_set_active(1)) return;
+    if (ca_set_active(1)) { g_ca.on = 0; lg("ATM cash steps: off for this game (the hook state cannot be written)"); return; }
     g_ca.drive = 1; g_ca.miss = 0; g_ca.steps = 0; g_ca.open_amt = g_ca.pk.amount; g_ca.dir = 0; g_ca.busy = 0; g_ca.done_ms = 0;
     g_ca.l2 = g_ca.r2 = 0; g_ca.seq_ms = t; g_ca.pend_logged = g_ca.set_logged = 0;
     lg("ATM cash steps: %s picker open at %llx (amount $%d, range $%d..$%d)", g_ca.pk.mode == 2 ? "deposit" : "withdraw",
