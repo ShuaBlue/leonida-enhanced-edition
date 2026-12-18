@@ -47,7 +47,7 @@
 #include "label_text.h"    /* radio-wheel label match, shared with tests/test_label_text.c */
 #include "patches.h"
 
-#define VERSION   "1.0.0"
+#define VERSION   "1.1.0"
 #define DIR_      "/data/leonida-ee"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -198,7 +198,7 @@ static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
 /* the comment lines at the top of settings.txt (also put in place of VI-Patch's when its file is taken over) */
 static const char CFG_HEAD[] =
     "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
-    "# every time GTA VI starts (the payload stays running until rest mode / power off).\n"
+    "# every time GTA VI starts (the payload stays running until the console is turned off).\n"
     "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
     "# 40 FPS needs 120 Hz output (the 120 Hz switch does it); without it 40 FPS is left out.\n"
     "# Use 60 FPS OR 40 FPS, not both.\n"
@@ -213,6 +213,7 @@ static const char CFG_HEAD[] =
     "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
     "# the network error, and the Store dot is hidden. For offline play only.\n"
     "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
+    "# Smooth steering: in a vehicle small stick movements steer more gently; full lock is unchanged (by Diner0l).\n"
     "# Weather fix: the season follows the story; weather locks scripts leave behind are released after a save or an in-game day.\n"
     "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n"
     "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n";
@@ -3578,6 +3579,55 @@ static void rows_tick(void) {
     gy_tick();
     rc_tick();
 }
+/* ---- Smooth steering (gSS, asm/smooth_steer.asm). PS Patch System's XML build of the same patch hooks the same site
+   (e9027cb500) into its own cave at 0x8F6A940, with its state at 0xE7C5F00. When that hook is in and its cave and state
+   are as the XML wrote them, the patch already works and is left alone. Other mods use those bytes too (gta6-blinker
+   the cave, gta6-carnames the state: the XML then steers stock or jumps into foreign code); then the hook is pointed
+   at our own copy instead. */
+#define SS_XML_HOOK  "e9027cb500"
+#define SS_XML_CAVE  0x8F6A940u      /* caves:ignore: the XML build's cave, only read */
+#define SS_XML_STATE 0xE7C5F00u      /* caves:ignore: the XML build's state, only read */
+static const char SS_XML_CAVE_HEX[] =   /* Diner0l's PPSA38500_car_smooth_control.xml, 312 B */
+    "c5781343389c5051525648c7c03036460e4839c30f85ec00000048c7c6005fbc0e837e04000f85db00000048c7c0b0bc0d0e488b004885c0"
+    "0f84c80000008b889c00000089ca81e200003e0081fa000006000f85ae00000081e1ffff010048c7c24cce0e0e0faf0a83c147488b420c48"
+    "85c00f848e0000000fb70c4881f9ffff00000f847e000000488b521c4885d27475480faf8a7804000048038a700400004885c974618b5110"
+    "488b81a8080000f6c220750d488b81f80800000fbae20b73454885c074408a503080e2fe80fa0275354883ec40c57e7f3424c57e7f7c2420"
+    "8b0685c07505b8cdcccc3e488d4b38e81c000000ff4608c57e6f3424c57e6f7c24204883c4405e5a59589de9ee824affc5796ef8b8000080"
+    "3fc5796ef0c4410a5cf7c50a5931c50a5931c4410a58f7c50a5931c57a1131c3";
+static char g_ss_why[160];
+/* 0 = no XML hook at the site, 1 = the XML copy is in and intact, -1 = its hook is in but its cave or state is not
+   (g_ss_why says what) */
+static int ss_xml(void) {
+    static uint8_t want[312], cur[312];
+    uint32_t st[2]; float a;
+    if (!code_is(gSS[1].rva, SS_XML_HOOK)) return 0;
+    hexb(SS_XML_CAVE_HEX, want, sizeof want);
+    if (phys_rw(g_base + SS_XML_CAVE, cur, sizeof cur, 0) || memcmp(cur, want, sizeof cur)) {
+        snprintf(g_ss_why, sizeof g_ss_why, "its cave at rva %x holds other bytes (another mod, or another build of the XML)", SS_XML_CAVE); return -1;
+    }
+    if (phys_rw(g_base + SS_XML_STATE, st, sizeof st, 0)) { snprintf(g_ss_why, sizeof g_ss_why, "its state is not readable"); return -1; }
+    memcpy(&a, &st[0], 4);
+    if (st[1] || (st[0] && !(a > 0.0f && a <= 1.0f))) {   /* +4 non-zero = the XML cave does nothing; +0 not a share */
+        snprintf(g_ss_why, sizeof g_ss_why, "its state at rva %x holds %08x %08x (another mod's data)", SS_XML_STATE, st[0], st[1]);
+        return -1;
+    }
+    return 1;
+}
+/* cave first (read back), then the 5-byte hook over the stick store (over_xml: over the XML's hook), which the pad
+   thread runs every frame: written with the game's threads stopped and read back; on a failed write the bytes that
+   were there go back. 0 = in */
+static int ss_apply(int over_xml) {
+    uint8_t j[5], o[5], c[5];
+    if (lines_write(&gSS[0], 1, 1)) { lg("Smooth steering: cave write at rva %x FAILED", gSS[0].rva); return -1; }
+    hexb(gSS[1].new_, j, 5); hexb(over_xml ? SS_XML_HOOK : gSS[1].orig, o, 5);
+    if (own_site_write(g_pid, g_base + gSS[1].rva, j, 5) || phys_rw(g_base + gSS[1].rva, c, 5, 0) || memcmp(c, j, 5)) {
+        if (g_own_gone) { lg("Smooth steering: the game closed during the hook write"); return -1; }
+        int back = !own_site_write(g_pid, g_base + gSS[1].rva, o, 5);
+        lg("Smooth steering: hook write at rva %x FAILED (earlier bytes %s)", gSS[1].rva, back ? "put back" : "NOT put back");
+        return -1;
+    }
+    return 0;
+}
 /* ------------------------------------------------------------ resident loop: fov.txt, with or without the game */
 /* once a second: read fov.txt and (game running + cave present) write a new value */
 /* once a second while the game runs: make the own memory block once the game has finished starting (timecycle modifier
@@ -3605,8 +3655,13 @@ static void own_tick(void) {
     int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0;
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
+        if (own_gone(g_pid)) return;                    /* game closed: never write through its page tables */
         if (!g_on[i] || !in_own(g)) continue;
-        int st = !g_own ? S_FAIL : g->l == gSN ? sn_state() : group_state(g_base, g);
+        int ssx = g->l == gSS ? ss_xml() : 0;
+        if (ssx > 0) { lg("%s: already in place (PS Patch System's XML copy): left as it is", g->name); continue; }
+        if (ssx < 0) lg("%s: PS Patch System's XML hook is in, but %s: our own copy goes in its place", g->name, g_ss_why);
+        int st = !g_own ? S_FAIL : g->l == gSN ? sn_state() : ssx < 0 ? lines_state(gSS, 1) : group_state(g_base, g);
+        if (ssx < 0 && st == S_DONE) st = S_ORIG;     /* only our cave was checked (ours already): the hook still goes in */
         if (st == S_DONE) {
             lg("%s: already in place (own memory block)", g->name);
             if (g->l == gSN) {                           /* payload restarted mid-game: follow store.txt again */
@@ -3616,7 +3671,15 @@ static void own_tick(void) {
             continue;
         }
         if (g->l == gSN && st == S_ORIG && store_text_write()) { lg("%s: SKIPPED (no text)", g->name); bad++; continue; }
-        if (st != S_ORIG || apply_group(g_base, g)) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
+        if (g->l == gSS && st == S_MIXED && !g_odd_rva) st = S_ORIG;   /* each line original or ours (cave in, hook not): write both again */
+        if (g->l == gSS && st == S_MIXED) {              /* another mod's bytes at the site or in the cave */
+            uint8_t b[5] = {0};
+            phys_rw(g_base + gSS[1].rva, b, 5, 0);
+            lg("%s: SKIPPED (rva %x is neither original nor ours; the stick store at rva %x holds %02x%02x%02x%02x%02x)",
+               g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
+            bad++; continue;
+        }
+        if (st != S_ORIG || (g->l == gSS ? ss_apply(ssx < 0) : apply_group(g_base, g))) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
         lg("%s: applied (own memory block)", g->name); ok++;
     }
     if (ok) memset(g_tog_last, 0xff, sizeof g_tog_last);   /* LEONIDA rows show the new state (Gyro Aim row: on) */

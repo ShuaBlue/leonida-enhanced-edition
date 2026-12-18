@@ -94,6 +94,7 @@ No Dark Edges=0
 No criminal profile=0
 Offline Store notice=0
 Allow recording everywhere=0
+Smooth steering=0
 Unlock hidden settings=1
 Ultrawide 21:9=0
 Ultrawide 32:9=0
@@ -129,12 +130,13 @@ feature was seen working in the game, "Partly" with what was not covered, "Not y
 | No criminal profile | (off) | Crimes no longer lower the criminal profile. | Yes |
 | Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots of the dot](images/store)). | Yes (console) |
 | Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | Partly: no recording pause on the Store page; cutscenes not checked |
+| Smooth steering | (off) | In a vehicle, small stick movements steer more gently; full lock is unchanged. On foot nothing changes. If PS Patch System already loaded Diner0l's XML, the payload leaves it in place, unless another mod has overwritten its memory. | Partly: curve read back in a car, stock on foot, the XML kept or taken over; not driven on the road; bikes, boats and aircraft not tried |
 | Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, payload restarts; passenger seat, playlist covers, a station list rebuild, aircraft and the Mud Club not tried |
 
 The file `src/PPSA38500.xml` holds most of the same patches for
 [PS Patch System](https://github.com/illusionyy/ps-patch-system) (copy it to `/data/user/patches/xml_prospero/`). Not
-in it: 120 Hz, Rain fix, Custom radio, Unlock hidden settings, the FOV rows, Color filter, Offline Store notice, and
-the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40 FPS from the XML runs at 20 on a
+in it: 120 Hz, Rain fix, Custom radio, Unlock hidden settings, the FOV rows, Color filter, Offline Store notice,
+Smooth steering, and the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40 FPS from the XML runs at 20 on a
 60 Hz output. The XML was not tried on the console for this release. Use the XML or the payload, not both.
 
 ## Known limits
@@ -244,6 +246,7 @@ Leonida Enhanced Edition is VI-Patch's work carried on. Everyone below wrote or 
 - **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing.
 - **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)** (GPL-3.0): the projection method of the FOV
   and Ultrawide patches.
+- **[Diner0l / GTA6-Car-Smooth-Control](https://github.com/Diner0l/GTA6-Car-Smooth-Control)** (MIT): Smooth steering.
 - **[gfgerard / Gyro4All](https://github.com/gfgerard/Gyro4All)** (MIT): the camera method behind gyro aim.
 - **[aydencharles / OnionHEN](https://github.com/aydencharles/onionHEN)** (GPL-3.0): the process and loader
   libraries the radio player is built on (`third_party/onionhen`).

@@ -88,6 +88,15 @@ static const struct pline gSN[] = {
   {0x82e906a, 4, "02c3edfc", "d2a05106"},
   {0x6c21d6b, 4, "810aa2fa", "9118be07"},
 };
+/* Smooth steering (payload only, own block; asm/smooth_steer.asm, port of Diner0l's GTA6-Car-Smooth-Control 1.0, MIT):
+   in a vehicle the left stick's X gets x * (0.4 + 0.6 * x * x) for pad 0, so small movements steer gently and full
+   lock stays full. Cave 305 B at 0xE803700, state at 0xE803880 (zero = defaults). The hook goes over the stick store
+   in CPad::Update; own_tick writes it with the game stopped. The XML's own copy (hook e9027cb500 to 0x8F6A940) is left
+   alone when its cave and state are as the XML wrote them; otherwise our hook goes over it (ss_xml in vipatch.c). */
+static const struct pline gSS[] = {
+  {0xe803700, 305, "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "c5781343389c50515256488d051fff85ff4839c30f85e5000000488d355f010000837e04000f85d4000000488b057e854dff4885c00f84c40000008b889c00000089ca81e200003e0081fa000006000f85aa00000081e1ffff0100488d15ea964eff0faf0a83c147488b420c4885c00f848a0000000fb70c4881f9ffff0000747e488b521c4885d27475480faf8a7804000048038a700400004885c974618b5110488b81a8080000f6c220750d488b81f80800000fbae20b73454885c074408a503080e2fe80fa0275354883ec40c57e7f3424c57e7f7c24208b0685c07505b8cdcccc3e488d4b38e81c000000ff4608c57e6f3424c57e6f7c24204883c4405e5a59589de935f5c0f9c5796ef8b80000803fc5796ef0c4410a5cf7c50a5931c50a5931c4410a58f7c50a5931c57a1131c3"},
+  {0x8412d39, 5, "c578134338", "e9c2093f06"},   /* CPad::Update stick store vmovlps [rbx+0x38], xmm8 -> cave */
+};
 /* Color filter (payload only, own block, issue #206): the game's per-frame override slot check applies our preset at
    CF_OWN_STR whenever the slot is off or holds our index (asm/cf_apply_own.asm; CF_OWN_IDX / CF_OWN_STR at 0xE8011F0
    are written by cf_tick, not part of the lines). Put in by cf_tick, not a vipatch.txt group. */
@@ -484,6 +493,7 @@ static const struct pgroup GROUPS[] = {
   {"No criminal profile", 0, sizeof gNCP / sizeof gNCP[0], gNCP},
   {"Offline Store notice", 0, sizeof gSN / sizeof gSN[0], gSN},
   {"Allow recording everywhere", 0, sizeof gAR / sizeof gAR[0], gAR},
+  {"Smooth steering", 0, sizeof gSS / sizeof gSS[0], gSS},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},
   {"Ultrawide 21:9", 0, 3, gW21},
   {"Ultrawide 32:9", 0, 3, gW32},
