@@ -49,6 +49,7 @@ text   | 0x8F692DC | 0x8F6C000   | GTA VI TR              | ext      | Turkish l
 text   | 0x8F6A940 | 0x8F6AB60   | gta6-blinker           | ext      | haki6661/gta6-blinker: 541 B block (payload build; 537 B in its XML build), 544 B reserved. Call site outside these areas: rel32 of the lock-function call at 0x6C7C1FB. See the PR note on #178, which proposes the same bytes
 text   | 0x8F6AFE0 | 0x8F6B000   | gta6-blinker           | ext      | its 10 B chain cave (call block / jmp lock fn), in the gap between Custom radio and Freecam
 text   | 0x8F6A940 | 0x8F6AA78   | Smooth steering XML    | ext      | Diner0l/GTA6-Car-Smooth-Control: 312 B, hook 0x8412D39. Overlaps gta6-blinker (ext against ext is not listed by --compat)
+text   | 0x8F69C00 | 0x8F69D00   | HQ Cash Control        | ext      | Amirreza-HQ/hq-cash-control 1.1.2 (read): its pad read hook (about 0xE0 B) prefers 0x8F69C00; it and its sceSystemServiceGetStatus hook go into any zero run of 0x8F69300..0x8F6C000 with 16 B of zeros around, chosen at run time
 #
 bss    | 0xE7C5500 | 0xE7C5518   | Own block loader       |          | {u64 mmap, u32 req, u32 prot, u64 result}
 bss    | 0xE7C5518 | 0xE7C5600   | gta6-blinker           | ext      | the whole 232 B gap: 28 B of state at 0xE7C5520 (fraction, state, run-on, deadline, announcement distance, lock, tick); its measuring mode (file /data/gta6-blinker/measure) keeps a thread table of up to 128 B at 0xE7C5540; the rest is used by its test builds
@@ -73,6 +74,7 @@ bss    | 0xE7C7000 | 0xE7C7008   | LPZ Framegen           | ext      | state (si
 bss    | 0xE7C7F00 | 0xE7C7F08   | GTA VI TR              | ext      | state slot (issue #133)
 bss    | 0xE7C56D0 | 0xE7C6000   | gta6-carnames          | ext      | name texts (NUL-terminated strings, data only), 2352 B
 bss    | 0xE7C5F00 | 0xE7C5F14   | Smooth steering XML    | ext      | Diner0l/GTA6-Car-Smooth-Control: state 0x14 B. Inside gta6-carnames' 0xE7C56D0..0xE7C6000 (ext against ext is not listed by --compat)
+bss    | 0xE7C5880 | 0xE7C6000   | HQ Cash Control        | ext      | Amirreza-HQ/hq-cash-control 1.1.2 (read): state 128 B at 0xE7C5C00 (magic "CASH", cash.h checks it), the rest its prompt texts. Inside gta6-carnames' range
 bss    | 0xE7C6C10 | 0xE7C6CC0   | gta6-carnames          | ext      | name texts, 176 B
 bss    | 0xE7C6F60 | 0xE7C6F80   | gta6-carnames          | ext      | name texts, 32 B
 bss    | 0xE7C6F88 | 0xE7C7000   | gta6-carnames          | ext      | name texts, 120 B
@@ -106,5 +108,8 @@ own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | Back butt
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | asm/store_notice.asm: tun 52 B (Store page wait tunable 0xA30317CF answers 0 after a Store selection)
 own    | 0xE803700 | 0xE803840   | Smooth steering        |          | asm/smooth_steer.asm, 305 B (port of Diner0l's GTA6-Car-Smooth-Control, MIT); hook 0x8412D39 (CPad::Update stick store)
 own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state {float linear share (0 = 0.4), u32 off, u32 frames curved, unused}
+own    | 0xE803900 | 0xE8039E0   | ATM cash steps         |          | asm/cash_pad.asm, 217 B: pad read hook on the scePadReadState GOT slot 0xA3EA780 (cash.h ca_apply)
+own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | hook state (cash.h struct ca_st, 64 B)
+own    | 0xE803B00 | 0xE803D80   | ATM cash steps         |          | ATM texts with the key line: withdraw 0xE803B00, deposit 0xE803C40, 0x140 B each
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel label buffers RI_LBL_A / RI_LBL_B, 0x100 each (moved from bss 0xE7C6D80 / 0xE7C6E80 for the playlist hint)
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | vipatch.c own_ensure: exec test stub OWN_TEST + counter (+0x100), proof mark OWN_MARK (+0x200), touch check (last 4 B)

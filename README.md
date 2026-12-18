@@ -95,6 +95,7 @@ No criminal profile=0
 Offline Store notice=0
 Allow recording everywhere=0
 Smooth steering=0
+ATM cash steps=0
 Unlock hidden settings=1
 Ultrawide 21:9=0
 Ultrawide 32:9=0
@@ -131,12 +132,13 @@ feature was seen working in the game, "Partly" with what was not covered, "Not y
 | Offline Store notice | (off) | Offline only: Store in the pause menu shows the text of `store.txt` instead of an empty page and a network error, and its dot is hidden ([screenshots of the dot](images/store)). | Yes (console) |
 | Allow recording everywhere | (off) | The game never pauses PS5 recording or blocks screenshots. | Partly: no recording pause on the Store page; cutscenes not checked |
 | Smooth steering | (off) | In a vehicle, small stick movements steer more gently; full lock is unchanged. On foot nothing changes. If PS Patch System already loaded Diner0l's XML, the payload leaves it in place, unless another mod has overwritten its memory. | Yes (console; a road drive in a car with turns, curve read back while driving, stock on foot, the XML kept or taken over); bikes, boats and aircraft not tried yet |
+| ATM cash steps | (off) | At an ATM the amount moves in fixed steps instead of speeding up: D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000; hold a button to repeat at a steady pace. The ATM text names the keys. Only the amount you pick changes; the game does the transaction. Not together with HQ Cash Control (the payload leaves the ATM to it when it runs). | Not yet |
 | Custom radio | `Custom radio` (off) | A Custom station with your music from `radio/`. In the wheel: R2 / L2 next and previous song, L3 next folder; L3 + D-pad Right / Left anytime. Needs Unlock hidden settings for song names and covers. | Partly: cars, a bike, the wheel, skips, playlists, payload restarts; passenger seat, playlist covers, a station list rebuild, aircraft and the Mud Club not tried |
 
 The file `src/PPSA38500.xml` holds most of the same patches for
 [PS Patch System](https://github.com/illusionyy/ps-patch-system) (copy it to `/data/user/patches/xml_prospero/`). Not
 in it: 120 Hz, Rain fix, Custom radio, Unlock hidden settings, the FOV rows, Color filter, Offline Store notice,
-Smooth steering, and the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40 FPS from the XML runs at 20 on a
+Smooth steering, ATM cash steps, and the Weather fix's clearing of leftover weather. Without the payload's 120 Hz, 40 FPS from the XML runs at 20 on a
 60 Hz output. The XML was not tried on the console for this release. Use the XML or the payload, not both.
 
 ## Known limits
@@ -247,6 +249,8 @@ Leonida Enhanced Edition is VI-Patch's work carried on. Everyone below wrote or 
 - **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)** (GPL-3.0): the projection method of the FOV
   and Ultrawide patches.
 - **[Diner0l / GTA6-Car-Smooth-Control](https://github.com/Diner0l/GTA6-Car-Smooth-Control)** (MIT): Smooth steering.
+- **[Amirreza-HQ / hq-cash-control](https://github.com/Amirreza-HQ/hq-cash-control)** (MIT): the ATM picker research and
+  step method behind ATM cash steps.
 - **[gfgerard / Gyro4All](https://github.com/gfgerard/Gyro4All)** (MIT): the camera method behind gyro aim.
 - **[aydencharles / OnionHEN](https://github.com/aydencharles/onionHEN)** (GPL-3.0): the process and loader
   libraries the radio player is built on (`third_party/onionhen`).

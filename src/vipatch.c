@@ -214,6 +214,7 @@ static const char CFG_HEAD[] =
     "# the network error, and the Store dot is hidden. For offline play only.\n"
     "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
     "# Smooth steering: in a vehicle small stick movements steer more gently; full lock is unchanged (by Diner0l).\n"
+    "# ATM cash steps: at an ATM the amount moves by $1 (D-pad), $100 (L1/R1) or $1,000 (L2/R2) per press (after HQ Cash Control).\n"
     "# Weather fix: the season follows the story; weather locks scripts leave behind are released after a save or an in-game day.\n"
     "# Rain fix: rain and shower weather (the seasons' rain days, Shower) shows clouds and rain again (payload only).\n"
     "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n";
@@ -3629,6 +3630,7 @@ static int ss_apply(int over_xml) {
     }
     return 0;
 }
+#include "cash.h"   /* ATM cash steps: ca_apply (own_tick), ca_tick / ca_fast (game_loop) */
 /* ------------------------------------------------------------ resident loop: fov.txt, with or without the game */
 /* once a second: read fov.txt and (game running + cave present) write a new value */
 /* once a second while the game runs: make the own memory block once the game has finished starting (timecycle modifier
@@ -3658,6 +3660,16 @@ static void own_tick(void) {
         const struct pgroup *g = &GROUPS[i];
         if (own_gone(g_pid)) return;                    /* game closed: never write through its page tables */
         if (!g_on[i] || !in_own(g)) continue;
+        if (g->l == gCA) {
+            int r = g_own ? ca_apply() : -1;
+            if (g_own_gone) return;
+            if (r == 2) { lg("%s: HQ Cash Control has the pad hook in this game: left to it", g->name); continue; }
+            if (r < 0) { lg("%s: SKIPPED (own memory block %s)", g->name, g_own ? "there" : "not made"); bad++; continue; }
+            g_ca.on = 1;
+            lg(r ? "%s: already in place (own memory block)" : "%s: applied (own memory block)", g->name);
+            ok += !r;
+            continue;
+        }
         int ssx = g->l == gSS ? ss_xml() : 0;
         if (ssx > 0) { lg("%s: already in place (PS Patch System's XML copy): left as it is", g->name); continue; }
         if (ssx < 0) lg("%s: PS Patch System's XML hook is in, but %s: our own copy goes in its place", g->name, g_ss_why);
@@ -3715,6 +3727,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     cf_reset();
     rf_reset();
     wf_reset();
+    ca_reset();
     for (;;) {
         int64_t t0 = now_ms();
         if (find_gta() != g_pid) break;
@@ -3730,10 +3743,15 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         wf_tick();
         fov_tick();
         int alive = 1;
-        int64_t fast_at = now_ms() + 250, cf_at = 0;
+        int64_t fast_at = now_ms() + 250, cf_at = 0, pad_at = 0;
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
-            usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
+            int nap = g_ca.drive ? 4 : 50;                         /* ATM picker open: ca_fast every 4 ms */
+            usleep((useconds_t)(wait < nap ? wait : nap) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
+            ca_fast();
+            if (g_ca.drive && now_ms() < pad_at) continue;         /* the 50 ms ticks keep their own clock */
+            pad_at = now_ms() + 50;
+            ca_tick();
             radvol_tick();   /* LEONIDA > Experimental > Radio Volume row -> player "vol N": every 50 ms, so quick presses come one step at a time (#278) */
             rc_pad();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
