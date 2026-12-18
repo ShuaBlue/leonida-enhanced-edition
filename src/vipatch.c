@@ -207,7 +207,7 @@ static const char CFG_HEAD[] =
     "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
     "# Gyro aim: LEONIDA tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
     "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
-    "# Radio: music in /data/leonida-ee/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
+    "# Radio: music in /data/leonida-ee/radio or USB:/radio (Exfat or PS5 extended storage) plays on the Custom station of the radio wheel.\n"
     "# Color filter: Color Filter and Filter Strength rows in the LEONIDA tab (colorfilter.txt).\n"
     "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
     "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
@@ -1456,6 +1456,7 @@ static void gy_tick(void) {
 static int music_present(void) {
     if (dir_has_music(RADIO_DIR)) return 1;
     for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p)) return 1; }
+    if (dir_has_music("/mnt/ext0/radio")) return 1;
     return 0;
 }
 static uint32_t fnv32(const unsigned char *b, unsigned n) { uint32_t h = 2166136261u; for (unsigned i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; } return h; }

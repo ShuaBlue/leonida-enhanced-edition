@@ -1,6 +1,6 @@
 // VI-Patch radio player (vi-radio.elf): plays your music (mp3 / flac / wav / ogg) through the VI-Patch speaker
 // service in SceShellUI (UDP 127.0.0.1:9110, see svc/vi_radio_svc.c). Starts the service itself if needed.
-//   music:    /data/leonida-ee/radio/  and  /mnt/usb0..7/radio/
+//   music:    /data/leonida-ee/radio/, /mnt/usb0..7/radio/ and /mnt/ext0/radio/
 //   settings: /data/leonida-ee/radio/radio.txt   (mode=car|always, shuffle=1, volume=70)
 //   control:  UDP 127.0.0.1:9112 (for the LEONIDA Settings rows) or /data/leonida-ee/radio/cmd.txt (fallback):
 //             next | prev | pause | resume | stop | vol N | mode car|always | status (UDP only: reply line)
@@ -116,7 +116,7 @@ static void load_settings(void) {
     FILE *f = fopen(DIR_ "/radio.txt", "r");
     if (!f) {
         if ((f = fopen(DIR_ "/radio.txt", "w"))) {
-            fprintf(f, "# Leonida Enhanced radio. Put music (mp3 / flac / wav / ogg) in /data/leonida-ee/radio/ or USB:/radio/\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\n# autostart=1: play right away; 0: wait for Radio -> On in the LEONIDA tab\nautostart=0\n");
+            fprintf(f, "# Leonida Enhanced radio. Put music (mp3 / flac / wav / ogg) in /data/leonida-ee/radio/ or USB:/radio/ (Exfat or PS5 extended storage)\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\n# autostart=1: play right away; 0: wait for Radio -> On in the LEONIDA tab\nautostart=0\n");
             fclose(f);
         }
         return;
@@ -916,6 +916,10 @@ int main(void) {
     load_settings();
     scan(DIR_);
     for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan(p); }
+
+    // Support of extended USB drive
+    scan("/mnt/ext0/radio");
+
     if (!g_nt) { notify("📻 no music found in %s or USB:/radio", DIR_); return 1; }
     qsort(g_tracks, g_nt, sizeof g_tracks[0], cmp);
     if (g_shuffle) {
