@@ -11,20 +11,25 @@
 ;   - the buttons in state +0x0C are taken out of what the game sees, analog L2 / R2 zeroed when L2 or R2 is among
 ;     them, left stick X centred when state +0x1A is set;
 ;   - when the payload has asked for a pulse (+0x24 != +0x28), the primary pad's read gets the button in +0x20 for
-;     this one read (intercepted flag cleared on that read only).
+;     this one read.
+; While the system intercepts the pad (bit 31 set: PS button menu and other overlays) the payload sees no buttons and
+; no pulse is given (it waits for the next read the game owns).
+; Dead man (+0x2C): every such read counts up and the payload sets it back to 0 every 4 ms. Past LEASE reads without
+; the payload (killed, crashed, stalled) the hook clears +0x08 itself, so the game gets its whole input back.
 ; The return value is the called function's. Registers: rbx, r12, r13 saved; rcx, rdx, r8-r11 are scratch.
 ;
 ; State (64 B at 0xE803A00, zero when the own block is made; the payload writes +0x00 before the GOT slot):
 ;   +0x00 u64 next (the function the slot held)    +0x08 u32 active        +0x0C u32 mask buttons
 ;   +0x10 u32 raw buttons   +0x14 u32 raw reads     +0x18 u8 raw L2         +0x19 u8 raw R2
 ;   +0x1A u8 centre stick   +0x1C i32 primary pad   +0x20 u32 pulse button  +0x24 u32 pulse requests
-;   +0x28 u32 pulses taken  +0x30 u64 calls         +0x38 u64 pulse reads
+;   +0x28 u32 pulses taken  +0x2C u32 dead man      +0x30 u64 calls         +0x38 u64 pulse reads
 BITS 64
 DEFAULT REL
 %define CAVE  0xE803900
 %define STATE 0xE803A00
 ORG CAVE
 %define R(x)  ($$ + ((x) - CAVE))      ; an RVA as a RIP-relative operand (ORG is the cave's RVA)
+%define LEASE 300                      ; pad reads (all pads) without the payload: a few seconds at 60 fps
 
     push rbx
     push r12
@@ -41,6 +46,12 @@ ORG CAVE
     cmp dword [r13+0x08], 0
     je .done
 
+    inc dword [r13+0x2C]
+    cmp dword [r13+0x2C], LEASE
+    jbe .live
+    mov dword [r13+0x08], 0            ; the payload stopped checking in: input back to the game
+    jmp .done
+.live:
     mov edx, [r12]                     ; what the game will see
     mov ecx, edx
     and ecx, 0x7fffffff                ; raw buttons
@@ -59,6 +70,12 @@ ORG CAVE
 .primary:
     cmp [r13+0x1C], ebx
     jne .mask
+    test edx, edx                      ; intercepted by the system: nothing pressed for the payload
+    jns .rec
+    xor ecx, ecx
+    xor r8d, r8d
+    xor r9d, r9d
+.rec:
     mov [r13+0x10], ecx
     mov [r13+0x18], r8b
     mov [r13+0x19], r9b
@@ -81,11 +98,12 @@ ORG CAVE
 .pulse:
     cmp [r13+0x1C], ebx
     jne .store
+    test edx, edx                      ; no pulse into a system overlay
+    js .store
     mov ecx, [r13+0x24]
     cmp ecx, [r13+0x28]
     je .store
     mov [r13+0x28], ecx                ; one request, one read
-    and edx, 0x7fffffff
     or edx, [r13+0x20]
     inc qword [r13+0x38]
 .store:

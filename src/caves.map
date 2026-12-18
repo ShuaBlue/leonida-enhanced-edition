@@ -108,7 +108,7 @@ own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | Back butt
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | asm/store_notice.asm: tun 52 B (Store page wait tunable 0xA30317CF answers 0 after a Store selection)
 own    | 0xE803700 | 0xE803840   | Smooth steering        |          | asm/smooth_steer.asm, 305 B (port of Diner0l's GTA6-Car-Smooth-Control, MIT); hook 0x8412D39 (CPad::Update stick store)
 own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state {float linear share (0 = 0.4), u32 off, u32 frames curved, unused}
-own    | 0xE803900 | 0xE8039E0   | ATM cash steps         |          | asm/cash_pad.asm, 217 B: pad read hook on the scePadReadState GOT slot 0xA3EA780 (cash.h ca_apply)
+own    | 0xE803900 | 0xE803A00   | ATM cash steps         |          | asm/cash_pad.asm, 254 B: pad read hook on the scePadReadState GOT slot 0xA3EA780 (cash.h ca_apply)
 own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | hook state (cash.h struct ca_st, 64 B)
 own    | 0xE803B00 | 0xE803D80   | ATM cash steps         |          | ATM texts with the key line: withdraw 0xE803B00, deposit 0xE803C40, 0x140 B each
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel label buffers RI_LBL_A / RI_LBL_B, 0x100 each (moved from bss 0xE7C6D80 / 0xE7C6E80 for the playlist hint)

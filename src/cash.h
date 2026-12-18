@@ -16,7 +16,7 @@
    script heap (a slice per tick, then a 1 s rest) finds new ones. While a picker is open ca_fast runs every 4 ms and
    the pad hook hides the six step buttons and the left stick's X from the game. */
 
-#define CA_CAVE    0xE803900u            /* asm/cash_pad.asm, 217 B (gCA in patches.h) */
+#define CA_CAVE    0xE803900u            /* asm/cash_pad.asm, 254 B (gCA in patches.h) */
 #define CA_ST      0xE803A00u            /* hook state, struct ca_st */
 #define CA_HINT_W  0xE803B00u            /* withdraw text, CA_HINT_N bytes */
 #define CA_HINT_D  0xE803C40u            /* deposit text */
@@ -58,18 +58,20 @@ static const uint64_t CA_H_STEP[2] = { 0x32841824BD58CAB9ull, 0x000004C77C66D4A4
 #define CA_GAP_MS 35                      /* after a pulse was taken, before the next one */
 #define CA_TRIG_ON 100                    /* analog L2 / R2 press and release */
 #define CA_TRIG_OFF 60
+#define CA_PASS_REST_MS 1000              /* rest between two heap passes (class search, picker search) */
+#define CA_LEASE_RESET 0                  /* ca_fast sets the hook's dead man (+0x2C) back to this every 4 ms */
 
 struct ca_st {                            /* asm/cash_pad.asm state */
     uint64_t next;                        /* +0x00 what the GOT slot held */
     uint32_t active, mask, raw, seq;      /* +0x08 */
     uint8_t l2, r2, stick, pad0;          /* +0x18 */
     int32_t prim;                         /* +0x1C primary pad handle, 0 = none */
-    uint32_t inj, preq, pack, pad1;       /* +0x20 pulse button, requests, taken */
+    uint32_t inj, preq, pack, lease;      /* +0x20 pulse button, requests, taken; dead man (reads since our last check) */
     uint64_t calls, pulses;               /* +0x30 */
 };
 _Static_assert(sizeof(struct ca_st) == 64, "ca_st is the cave's 64 B state");
 _Static_assert(offsetof(struct ca_st, prim) == 0x1C && offsetof(struct ca_st, inj) == 0x20 &&
-               offsetof(struct ca_st, calls) == 0x30, "ca_st offsets as in asm/cash_pad.asm");
+               offsetof(struct ca_st, lease) == 0x2C && offsetof(struct ca_st, calls) == 0x30, "ca_st offsets as in asm/cash_pad.asm");
 
 struct ca_pick {                          /* an open ATM picker */
     uint64_t ctrl, step;                  /* controller and step widget */
@@ -83,14 +85,17 @@ static struct {
     int hq;                               /* hq-cash-control seen: we stay out */
     uint64_t heap, heap_sz, cls_ctrl, cls_step;
     /* class search through the heap (ca_resolve): position and a small set of pointers already looked at */
-    uint64_t res_off; int res_logged; uint64_t seen[2048];
+    uint64_t res_off; size_t res_in; int res_logged; int64_t res_at, res_t0; uint64_t seen[2048];
     /* picker search (ca_find): position in the heap, controllers of this pass and of the last whole pass */
     uint64_t sw_off; uint64_t cand[8], known[8]; int ncand, nknown, pass_logged; int64_t pass_at, pass_t0;
     int drive; struct ca_pick pk; int miss;
     int dir; int l2, r2; int64_t next_ms, done_ms; int busy;
     int steps; int32_t open_amt;
     int64_t health_at;
-    int hint_logged;
+    int hint_bad, hint_writes;            /* "another text" logged; key line writes this game */
+    uint64_t calls_last; int calls_logged; /* hook call count at the last health check */
+    uint32_t seq_last; int64_t seq_ms;    /* primary pad reads: when the count last moved */
+    int64_t pend_ms; int pend_logged, set_logged, cap_logged;
 } g_ca;
 
 static void ca_reset(void) { memset(&g_ca, 0, sizeof g_ca); }
@@ -112,8 +117,12 @@ static int ca_hq_running(void) {
    0 = in, 1 = already in (payload restart), 2 = hq-cash-control has the pad hook (we stay out), -1 = failed */
 static int ca_apply(void) {
     uint64_t cave = g_base + CA_CAVE, slot = 0, real = 0, chk = 0; uint32_t h = 0;
-    if (ca_hq_running()) { g_ca.hq = 1; return 2; }
-    if (!kernel_dynlib_handle(g_pid, "libScePad.sprx", &h) && h) real = (uint64_t)kernel_dynlib_dlsym(g_pid, h, "scePadReadState");
+    if (ca_hq_running()) { g_ca.hq = 1; return 2; }   /* its magic "CASH" at rva 0xE7C5C00 (also logged by own_tick) */
+    if (!kernel_dynlib_handle(g_pid, "libScePad.sprx", &h) && h) {
+        intptr_t r = kernel_dynlib_dlsym(g_pid, h, "scePadReadState");
+        if (r > 0) real = (uint64_t)r;
+    }
+    if (!real) lg("ATM cash steps: libScePad's scePadReadState not found: whatever the GOT slot holds is called");
     if (ca_rd(g_base + CA_GOT, &slot, 8) || !slot) { lg("ATM cash steps: GOT slot %x not readable", CA_GOT); return -1; }
     int st = lines_state(gCA, 1);
     if (slot == cave) {
@@ -159,7 +168,7 @@ static int ca_heap(void) {
     uint64_t hp = 0, hs = 0;
     if (ca_rd(g_base + CA_HEAP_PTR, &hp, 8) || hp < 0x10000000ull) return 0;
     if (ca_rd(g_base + CA_HEAP_SZ, &hs, 8) || hs < 0x100000ull || hs > 0x4000000ull) hs = 0xD00000ull;
-    if (hp != g_ca.heap) { g_ca.heap = hp; g_ca.res_off = 0; memset(g_ca.seen, 0, sizeof g_ca.seen); }
+    if (hp != g_ca.heap) { g_ca.heap = hp; g_ca.res_off = 0; g_ca.res_in = 0; memset(g_ca.seen, 0, sizeof g_ca.seen); }
     g_ca.heap_sz = hs;
     return 1;
 }
@@ -170,18 +179,22 @@ static int ca_resolve(int64_t until) {
         lg("ATM cash steps: picker classes found in the UI module at %llx", (unsigned long long)CA_MOD_VA);
         return 1;
     }
+    if (now_ms() < g_ca.res_at) return 0;
+    if (!g_ca.res_off && !g_ca.res_in) g_ca.res_t0 = now_ms();
     while (now_ms() < until) {
-        if (g_ca.res_off >= g_ca.heap_sz) {      /* a whole pass without it: start over (the game may still be loading) */
-            if (!g_ca.res_logged) { lg("ATM cash steps: picker classes not found yet (heap %llx, %llx bytes): still looking",
-                                       (unsigned long long)g_ca.heap, (unsigned long long)g_ca.heap_sz); g_ca.res_logged = 1; }
-            g_ca.res_off = 0; memset(g_ca.seen, 0, sizeof g_ca.seen);
+        if (g_ca.res_off >= g_ca.heap_sz) {      /* a whole pass without it: rest, then again (the game may still be loading) */
+            if (!g_ca.res_logged) { lg("ATM cash steps: picker classes not found in a heap pass (%lld ms, heap %llx, %llx bytes): still looking",
+                                       (long long)(now_ms() - g_ca.res_t0), (unsigned long long)g_ca.heap, (unsigned long long)g_ca.heap_sz); g_ca.res_logged = 1; }
+            g_ca.res_off = 0; g_ca.res_in = 0; memset(g_ca.seen, 0, sizeof g_ca.seen); g_ca.res_at = now_ms() + CA_PASS_REST_MS;
             return 0;
         }
+        /* one 16 KB page at a time, read again on each call; res_in = where the last call stopped inside it */
         size_t n = g_ca.heap_sz - g_ca.res_off < sizeof page ? (size_t)(g_ca.heap_sz - g_ca.res_off) : sizeof page;
         uint64_t at = g_ca.heap + g_ca.res_off;
-        g_ca.res_off += n;
-        if (ca_rd(at, page, n)) continue;
-        for (size_t i = 0; i + 8 <= n; i += 8) {
+        if (ca_rd(at, page, n)) { g_ca.res_off += n; g_ca.res_in = 0; continue; }
+        for (size_t i = g_ca.res_in; ; i += 8) {
+            if (i + 8 > n) { g_ca.res_off += n; g_ca.res_in = 0; break; }
+            if (now_ms() >= until) { g_ca.res_in = i; return 0; }
             uint64_t p = ca_u64(page, i), hd[6];
             if (p < 0x080000000000ull || p >= 0x090000000000ull || (p & 7)) continue;
             uint32_t k = (uint32_t)((p >> 3) * 0x9E3779B9u) & 2047u; int seen = 0;
@@ -195,7 +208,8 @@ static int ca_resolve(int64_t until) {
             if (meta <= p || meta - p >= CA_MOD_SIZE) continue;
             uint64_t mod = meta - CA_MOD_META;
             if ((mod & 0xFFFFull) || !ca_mod_ok(mod)) continue;
-            lg("ATM cash steps: picker classes found in the UI module at %llx (heap search)", (unsigned long long)mod);
+            lg("ATM cash steps: picker classes found in the UI module at %llx (heap search, %lld ms)", (unsigned long long)mod,
+               (long long)(now_ms() - g_ca.res_t0));
             return 1;
         }
     }
@@ -232,7 +246,6 @@ static int ca_parse(uint64_t ctrl, int skew, struct ca_pick *o) {
 /* ---- picker search. ATM controllers already seen (the ATM menu makes one before its picker opens) are checked every
    call, which is cheap; a pass over the whole heap finds new ones, a slice per call, then rests CA_PASS_REST_MS.
    1 = found (in g_ca.pk) */
-#define CA_PASS_REST_MS 1000
 static int ca_find(int64_t until) {
     static uint8_t page[0x4000];
     for (int i = g_ca.nknown - 1; i >= 0; i--) if (ca_parse(g_ca.known[i], 0, &g_ca.pk)) return 1;
@@ -254,29 +267,35 @@ static int ca_find(int64_t until) {
         uint64_t at = g_ca.heap + g_ca.sw_off;
         g_ca.sw_off += n;
         if (ca_rd(at, page, n)) continue;
-        for (size_t i = 0; i + 8 <= n; i += 8)
-            if (ca_u64(page, i) == g_ca.cls_ctrl && g_ca.ncand < (int)(sizeof g_ca.cand / sizeof g_ca.cand[0]))
-                g_ca.cand[g_ca.ncand++] = at + i;
+        for (size_t i = 0; i + 8 <= n; i += 8) {
+            if (ca_u64(page, i) != g_ca.cls_ctrl) continue;
+            if (g_ca.ncand < (int)(sizeof g_ca.cand / sizeof g_ca.cand[0])) g_ca.cand[g_ca.ncand++] = at + i;
+            else if (!g_ca.cap_logged) { lg("ATM cash steps: more than 8 ATM controllers in one heap pass: the first 8 are kept"); g_ca.cap_logged = 1; }
+        }
     }
     return 0;
 }
 
 /* ---- hook state */
-static void ca_set_active(int on) {
-    struct ca_st s;
-    if (ca_rd(g_base + CA_ST, &s, sizeof s)) return;
-    s.active = on ? 1u : 0u; s.mask = CA_MASK; s.stick = 1; s.raw = 0; s.l2 = s.r2 = 0; s.prim = 0; s.pack = s.preq;
-    ca_wr(g_base + CA_ST + 8, (uint8_t *)&s + 8, 0x30 - 8);   /* +0x08..+0x30: never the next pointer or the counters */
+static int ca_set_active(int on) {
+    struct ca_st s; uint32_t chk = 2;
+    if (ca_rd(g_base + CA_ST, &s, sizeof s)) { lg("ATM cash steps: hook state not readable (active %d not set)", on); return -1; }
+    s.active = on ? 1u : 0u; s.mask = CA_MASK; s.stick = 1; s.raw = 0; s.l2 = s.r2 = 0; s.prim = 0; s.pack = s.preq; s.lease = 0;
+    if (ca_wr(g_base + CA_ST + 8, (uint8_t *)&s + 8, 0x30 - 8) ||   /* +0x08..+0x30: never the next pointer or the counters */
+        ca_rd(g_base + CA_ST + 8, &chk, 4) || chk != s.active) { lg("ATM cash steps: hook state write FAILED (active %d)", on); return -1; }
+    return 0;
 }
 
 /* ---- the ATM text with the keys (written once the hook is in and the classes are found; checked every 2 s, as
    the game may rebuild its texts) */
 static void ca_hint_one(uint64_t obj, uint32_t buf, const char *verb) {
-    uint64_t pair[2] = { 0, 0 }, mine = g_base + buf; char cur[24] = "", t[CA_HINT_N];
-    if (ca_rd(obj, pair, 16) || pair[0] != g_base + 0xA7B7D20u - 0x400000u || !pair[1]) return;
-    if (pair[1] == mine) return;
-    if (ca_rd(pair[1], cur, sizeof cur - 1) || strncmp(cur, CA_TXT_PRE, strlen(CA_TXT_PRE))) {
-        if (!g_ca.hint_logged) lg("ATM cash steps: ATM text object %llx holds another text: no key line", (unsigned long long)obj);
+    uint64_t pair[2] = { 0, 0 }, mine = g_base + buf; char cur[sizeof CA_TXT_PRE] = "", t[CA_HINT_N];
+    int bad = ca_rd(obj, pair, 16) || pair[0] != g_base + 0xA7B7D20u - 0x400000u || !pair[1];
+    if (!bad && pair[1] == mine) return;
+    if (!bad) bad = ca_rd(pair[1], cur, sizeof cur - 1) || memcmp(cur, CA_TXT_PRE, sizeof cur - 1);
+    if (bad) {
+        if (!g_ca.hint_bad) lg("ATM cash steps: ATM text object %llx is not the %s text (now): no key line", (unsigned long long)obj, verb);
+        g_ca.hint_bad = 1;
         return;
     }
     int n = snprintf(t, sizeof t, "Choose how much you would like to %s~n~"
@@ -285,12 +304,12 @@ static void ca_hint_one(uint64_t obj, uint32_t buf, const char *verb) {
                      "~INPUT_SCRIPT_LT~~INPUT_SCRIPT_RT~ $1,000", verb);
     if (n <= 0 || n >= (int)sizeof t) return;
     if (ca_wr(g_base + buf, t, (size_t)n + 1) || ca_wr(obj + 8, &mine, 8)) { lg("ATM cash steps: key line write FAILED"); return; }
-    lg("ATM cash steps: key line added to the %s text", verb);
+    if (++g_ca.hint_writes <= 2) lg("ATM cash steps: key line added to the %s text", verb);
+    else if (g_ca.hint_writes == 3) lg("ATM cash steps: the game put its own ATM text back; key line written again (not logged again)");
 }
 static void ca_hint(void) {
     ca_hint_one(CA_TXT_W, CA_HINT_W, "withdraw");
     ca_hint_one(CA_TXT_D, CA_HINT_D, "deposit");
-    g_ca.hint_logged = 1;
 }
 
 /* ---- one tier from the raw buttons: -3..3, 0 = none (opposite buttons of a tier, or two tiers at once) */
@@ -332,17 +351,23 @@ static void ca_step(const struct ca_pick *p, int tier, struct ca_st *s) {
             ok = !ca_rd(p->amt1, &v1, 4) && !ca_rd(p->amt2, &v2, 4) && v1 == pre && v2 == pre;
             if (!ok) usleep(2000);
         }
-        if (!ok) { lg("ATM cash steps: amount %d not set (was %d): step left out", (int)pre, (int)p->amount); return; }
+        if (!ok) {
+            if (!g_ca.set_logged) lg("ATM cash steps: amount %d not set (was %d): step left out (logged once per picker)", (int)pre, (int)p->amount);
+            g_ca.set_logged = 1; return;
+        }
     }
-    uint32_t pulse[2] = { sign > 0 ? CA_RIGHT : CA_LEFT, s->preq + 1 };   /* button and request in one 8-byte write */
-    if (ca_wr(g_base + CA_ST + 0x20, pulse, 8)) { lg("ATM cash steps: pulse write FAILED"); return; }
-    g_ca.busy = 1; g_ca.steps++;
+    uint32_t btn = sign > 0 ? CA_RIGHT : CA_LEFT, req = s->preq + 1;   /* button first: a request never meets an old one */
+    if (ca_wr(g_base + CA_ST + 0x20, &btn, 4) || ca_wr(g_base + CA_ST + 0x24, &req, 4)) {
+        if (!g_ca.set_logged) lg("ATM cash steps: pulse write FAILED (logged once per picker)");
+        g_ca.set_logged = 1; return;
+    }
+    g_ca.busy = 1; g_ca.steps++; g_ca.pend_ms = now_ms();
 }
 
 static void ca_stop(const char *why) {
-    ca_set_active(0);
+    if (ca_set_active(0)) lg("ATM cash steps: the hook's own dead man gives the input back within a few seconds");
     lg("ATM cash steps: picker %s (amount $%d, opened at $%d, %d steps)", why, (int)g_ca.pk.amount, (int)g_ca.open_amt, g_ca.steps);
-    g_ca.drive = 0; g_ca.miss = 0; g_ca.dir = 0; g_ca.l2 = g_ca.r2 = 0; g_ca.busy = 0;
+    g_ca.drive = 0; g_ca.miss = 0; g_ca.dir = 0; g_ca.l2 = g_ca.r2 = 0; g_ca.busy = 0; g_ca.pend_logged = g_ca.set_logged = 0;
     g_ca.health_at = 0;                  /* a save load may come next: check the classes at once */
 }
 
@@ -355,12 +380,19 @@ static void ca_fast(void) {
         return;
     }
     g_ca.miss = 0; g_ca.pk = p;
-    if (ca_rd(g_base + CA_ST, &s, sizeof s)) return;
+    uint32_t z = CA_LEASE_RESET;
+    if (ca_wr(g_base + CA_ST + 0x2C, &z, 4) || ca_rd(g_base + CA_ST, &s, sizeof s)) return;
     int64_t t = now_ms();
+    if (!s.active) { ca_stop("given back by the hook (the payload did not check in for a while)"); return; }
     int busy = s.preq != s.pack;
     if (g_ca.busy && !busy) g_ca.done_ms = t;
     g_ca.busy = busy;
-    int d = ca_tier(s.raw, s.l2, s.r2);
+    if (busy && t - g_ca.pend_ms > 500 && !g_ca.pend_logged) {
+        lg("ATM cash steps: a pulse was not taken for 500 ms (hook calls %llu): is another pad hook in front of ours?", (unsigned long long)s.calls);
+        g_ca.pend_logged = 1;
+    }
+    if (s.seq != g_ca.seq_last) { g_ca.seq_last = s.seq; g_ca.seq_ms = t; }
+    int d = t - g_ca.seq_ms > 200 ? 0 : ca_tier(s.raw, s.l2, s.r2);   /* no pad read for 200 ms: nothing held */
     if (busy || t - g_ca.done_ms < CA_GAP_MS) { if (!d) g_ca.dir = 0; return; }
     int tier = ca_repeat(d, t);
     if (tier) ca_step(&p, tier, &s);
@@ -384,15 +416,24 @@ static void ca_tick(void) {
             if (g_ca.drive) ca_stop("lost");
             g_ca.cls_ctrl = g_ca.cls_step = 0; g_ca.nknown = g_ca.ncand = 0; g_ca.sw_off = 0; g_ca.pass_at = 0; g_ca.res_logged = 0;
         }
+        struct ca_st s;
+        if (!ca_rd(g_base + CA_ST, &s, sizeof s)) {
+            if (s.active && !g_ca.drive) { lg("ATM cash steps: hook was hiding input with no picker open: cleared"); ca_set_active(0); }
+            if (s.calls == g_ca.calls_last && !g_ca.calls_logged) {
+                lg("ATM cash steps: the hook was not called for 2 s (calls %llu): not in the pad read chain?", (unsigned long long)s.calls);
+                g_ca.calls_logged = 1;
+            }
+            g_ca.calls_last = s.calls;
+        }
         if (g_ca.cls_ctrl) ca_hint();
     }
     if (g_ca.drive) return;
     if (!g_ca.cls_ctrl) { if (ca_resolve(t + 6)) { g_ca.health_at = 0; g_ca.sw_off = 0; g_ca.ncand = g_ca.nknown = 0; g_ca.pass_at = 0; } return; }
     if (!ca_heap()) return;
     if (!ca_find(t + 6)) return;
+    if (ca_set_active(1)) return;
     g_ca.drive = 1; g_ca.miss = 0; g_ca.steps = 0; g_ca.open_amt = g_ca.pk.amount; g_ca.dir = 0; g_ca.busy = 0; g_ca.done_ms = 0;
-    g_ca.l2 = g_ca.r2 = 0;
-    ca_set_active(1);
+    g_ca.l2 = g_ca.r2 = 0; g_ca.seq_ms = t; g_ca.pend_logged = g_ca.set_logged = 0;
     lg("ATM cash steps: %s picker open at %llx (amount $%d, range $%d..$%d)", g_ca.pk.mode == 2 ? "deposit" : "withdraw",
        (unsigned long long)g_ca.pk.ctrl, (int)g_ca.pk.amount, (int)g_ca.pk.min, (int)g_ca.pk.max);
 }
