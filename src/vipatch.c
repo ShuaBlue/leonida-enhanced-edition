@@ -47,7 +47,7 @@
 #include "label_text.h"    /* radio-wheel label match, shared with tests/test_label_text.c */
 #include "patches.h"
 
-#define VERSION   "1.1.0"
+#define VERSION   "1.2.0"
 #define DIR_      "/data/leonida-ee"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
