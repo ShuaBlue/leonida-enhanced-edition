@@ -79,7 +79,7 @@ _Static_assert(offsetof(struct ca_st, prim) == 0x1C && offsetof(struct ca_st, in
 
 struct ca_pick {                          /* an open ATM picker */
     uint64_t ctrl, step;                  /* controller and step widget */
-    int mode;                             /* 1 withdraw, 2 deposit */
+    int mode;                             /* 1 or 4 withdraw, 2 deposit */
     int can_dec, can_inc;                 /* the game's arrows */
     int32_t amount, min, max;
     uint64_t amt1, amt2;                  /* the two amount fields */
@@ -231,7 +231,8 @@ static int ca_parse(uint64_t ctrl, int skew, struct ca_pick *o) {
     if ((ca_u32(c, 0x80) & 0x0101u) != 0x0101u) return 0;
     uint32_t f = ca_u32(s, 0x20);
     if (!(f & 1u) || !(f & 0x00010100u)) return 0;
-    uint32_t mode = ca_u32(c, 0x64);
+    uint32_t mode = ca_u32(c, 0x64);   /* hq: 1 withdraw, 2 deposit; withdraw read 4 on this console (2026-12-18) */
+    if (mode != 1 && mode != 2 && mode != 4) return 0;
     int32_t a1 = ca_i32(c, 0x68), s30 = ca_i32(s, 0x30), s38 = ca_i32(s, 0x38);
     if (a1 < 0 || a1 > CA_MAX_AMT) return 0;
     size_t so = mode == 2 ? 0x38 : mode == 1 ? 0x30 : (s38 == a1 && s30 != a1) ? 0x38 : 0x30;
@@ -242,8 +243,7 @@ static int ca_parse(uint64_t ctrl, int skew, struct ca_pick *o) {
     memset(o, 0, sizeof *o);
     o->ctrl = ctrl; o->step = step; o->mode = (int)mode;
     o->can_dec = (f & 0x100u) != 0; o->can_inc = (f & 0x10000u) != 0;
-    o->amount = a1; o->max = mx; o->min = mx >= 10 ? 10 : 0;
-    if (a1 < o->min) o->min = a1;
+    o->amount = a1; o->max = mx; o->min = a1 < 10 ? a1 : 10;   /* the game's minimum is $10; mx >= a1 */
     o->amt1 = ctrl + 0x68; o->amt2 = step + so;
     return 1;
 }
