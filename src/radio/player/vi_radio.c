@@ -982,18 +982,10 @@ int main(void) {
             continue;
         }
         if (c == C_JUMP) {                     /* the station moved on while nobody listened */
-            double t = g_pos_s - (double)RI_HIGH / 48000.0 + g_lb_jump, total = 0;
+            double t = g_pos_s - (double)RI_HIGH / 48000.0 + g_lb_jump;
             g_lb_jump = 0;
             pkt(8, NULL, 0);
-            for (int k = 0; k < fn; k++) { double d = track_dur(g_f[g_fcur].ord[k]); if (d > 0) total += d; }
-            if (total > 1 && t > total) t = fmod(t, total);
-            for (int guard = 0; guard < fn * 2; guard++) {
-                double d = track_dur(g_f[g_fcur].ord[pos]);
-                if (d > 0 && t < d - 1) break;
-                t -= d > 0 ? d : 0;
-                if (t < 0) t = 0;
-                pos = (pos + 1) % fn;
-            }
+            pos = radio_jump(g_dur, g_f[g_fcur].ord, fn, pos, &t);   /* lengths known so far only: no file read here */
             g_f[g_fcur].pos = pos; g_f[g_fcur].start = t;
             L("broadcast: on air now song %d/%d at %.0f s", pos + 1, fn, t);
             continue;

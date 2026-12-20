@@ -41,6 +41,33 @@ static inline void radio_text(char *dst, size_t capacity, const char *src, int s
     dst[n] = 0;
 }
 
+/* Live broadcast: the song of a folder that is on air t seconds after the start of song pos, and in *t the point in
+   it. dur[ord[k]] is the length of the folder's song k: > 0 known, 0 not measured yet, < 0 unreadable (it plays as
+   nothing). Only known lengths are used. The walk stops at a song not measured yet, which then starts from the top:
+   measuring it here would read every such file while the station is silent and takes no commands (issue #12). */
+static inline int radio_jump(const double *dur, const int *ord, int n, int pos, double *t) {
+    double total = 0;
+    int known = 1;
+    if (n <= 0) { *t = 0; return 0; }
+    if (pos < 0 || pos >= n) pos = 0;
+    if (!(*t > 0)) { *t = 0; return pos; }
+    for (int k = 0; k < n; k++) {
+        double d = dur[ord[k]];
+        if (d > 0) total += d; else if (d == 0) known = 0;
+    }
+    if (known && total > 1 && *t > total) *t -= total * (double)(long long)(*t / total);
+    for (int guard = 0; guard < 2 * n; guard++) {
+        double d = dur[ord[pos]];
+        if (d == 0) { *t = 0; return pos; }
+        if (d > 0 && *t < d - 1) return pos;
+        if (d > 0) *t -= d;
+        if (*t < 0) *t = 0;
+        pos = (pos + 1) % n;
+    }
+    *t = 0;
+    return pos;
+}
+
 /* The payload appends the wheel controls after these lines. */
 static inline void radio_title(char dst[RADIO_SONG_SIZE], const char *station, const char *title, const char *artist) {
     char a[23], b[31], c[23];
