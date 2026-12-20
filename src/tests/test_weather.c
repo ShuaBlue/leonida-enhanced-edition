@@ -56,7 +56,15 @@ static int cf_pwr(void *ctx, uint64_t a, const void *p, size_t n) {
 static int cfg_index(const char *k) { return !strcmp(k, "Rain fix"); }
 static int64_t now_ms(void) { return timestamp; }
 static int64_t wf_latest_save(void) { return 123; }
-static void lg(const char *fmt, ...) { (void)fmt; }
+static char last_log[512];
+static int log_lines;
+static void lg(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(last_log, sizeof last_log, fmt, ap);
+    va_end(ap);
+    ++log_lines;
+}
 static void notify(const char *fmt, ...) { (void)fmt; }
 #include "weather_runtime.h"
 
@@ -123,7 +131,8 @@ static void seasons(void) {
     uint64_t bucket = 0x1000 + (wf_story[1].flag & 31) * 12;
     u32(bucket, 1234);
     u32(bucket + 12, wf_story[1].flag);
-    assert(wf_step() == 1);
+    uint32_t found;
+    assert(wf_step(&found) == 1 && found == 2u);
     u32(g_base + WF_SETS - 8, 181);
     u32(g_base + WF_SETS + 8, 4);
     u64(g_base + WF_SETS, 0x2000);
@@ -154,6 +163,78 @@ static void seasons(void) {
     wf_tick();
     assert(writes == !WEATHER_OBSERVE && !wf_sample_read(&w));
     assert(w.active.set == (WEATHER_OBSERVE ? 0 : 2));
+}
+
+/* Linear probing insert into the synthetic 32-slot flag set at 0x1000. */
+static void flag_add(uint32_t flag) {
+    for (uint32_t n = 0; n < 32; n++) {
+        uint64_t at = 0x1000 + ((flag + n) & 31) * 12ull;
+        uint32_t key;
+        assert(!cf_prd(NULL, at, &key, 4));
+        if (!key) { u32(at, flag); return; }
+    }
+    assert(0);
+}
+static void flags_clear(void) {
+    static const unsigned char zero[32 * 12];
+    put(0x1000, zero, sizeof zero);
+}
+static void game_tick(struct wf_clock c, int32_t pin, int32_t target, uint32_t set) {
+    put(g_base + WF_CLOCK, &c, sizeof c);
+    u32(g_base + WF_PINNED, (uint32_t)pin);
+    u32(g_base + WF_TARGET, (uint32_t)target);
+    u32(g_base + WF_ACTIVE, set);
+    u32(g_base + WF_ACTIVE + 4, 0);
+    timestamp += 3000;
+    wf_tick();
+}
+
+/* Every story flag found, a later unreadable one, and the slot count. */
+static void flag_list(void) {
+    uint32_t found, slots;
+    flags_clear();
+    assert(wf_step(&found) == WF_STEPS && !found && wf_flag_use(&slots) == 0 && slots == 32);
+    for (int i = 1; i < WF_STEPS; i++) flag_add(wf_story[i].flag);
+    flag_add(0x12345678);
+    assert(wf_step(&found) == 1 && found == 0x1eu);
+    assert(wf_flag_use(&slots) == 5);
+    unavailable = 0x1000 + (wf_story[3].flag & 31) * 12ull;
+    assert(wf_step(&found) == 1 && found == (0x16u | WF_FLAGS_PARTIAL));
+    unavailable = 0x1000 + (wf_story[0].flag & 31) * 12ull;
+    assert(wf_step(&found) == -1); /* Unreadable before the first match. */
+    unavailable = 0;
+}
+
+/* The sequence seen on 01.003.001 on 2026-12-21: title screen defaults, the
+   load starting, then the save with Summer cycle 0 already active. Nothing
+   to correct, nothing written, and the log names the flags and the season. */
+static void live_load(void) {
+    int before = writes;
+    flags_clear();
+    wf_reset();
+    log_lines = 0;
+    game_tick((struct wf_clock){0,1,0,2019,12,0,0,0}, 0, 0, 0);
+    assert(strstr(last_log, "12:00 season 0/0 (Winter d74c17e3), story no matching flag (flags none, 0 of 32 slots used)"));
+    game_tick((struct wf_clock){0,1,0,2019,12,3,0,0}, -1, -1, 0);
+    assert(log_lines == 2 && strstr(last_log, "pin -1 target -1"));
+    for (int i = 1; i < WF_STEPS; i++) flag_add(wf_story[i].flag);
+    game_tick((struct wf_clock){2,17,7,2019,16,6,0,0}, -1, -1, 2);
+    assert(strstr(last_log, "16:06 season 2/0 (Summer e402eeea), story Summer cycle 0 "
+                            "(flags Wi1 Sp0 Sp1 Su0, 4 of 32 slots used)"));
+    for (int m = 7; m < 60; m++) game_tick((struct wf_clock){2,17,7,2019,16,m,0,0}, -1, -1, 2);
+    assert(writes == before && log_lines == 3 && g_wf_event == WF_WAIT);
+    /* The next chapter's flag: the log shows it, and the fix waits a game
+       minute for the game's own switch before it would correct. */
+    flag_add(wf_story[0].flag);
+    game_tick((struct wf_clock){2,17,7,2019,17,0,0,0}, -1, -1, 2);
+    assert(log_lines == 4 && strstr(last_log, "story Autumn cycle 0 (flags Wi1 Sp0 Sp1 Su0 Au0"));
+    assert(writes == before);
+    game_tick((struct wf_clock){2,17,7,2019,17,0,30,0}, -1, -1, 2);
+    assert(writes == before);
+    game_tick((struct wf_clock){2,17,7,2019,17,1,0,0}, -1, -1, 2);
+    assert(writes == before + !WEATHER_OBSERVE);
+    assert(WEATHER_OBSERVE ? strstr(last_log, "observe only, would correct story season")
+                           : strstr(last_log, "corrected story season"));
 }
 
 static void rain(void) {
@@ -230,6 +311,8 @@ static void rain(void) {
 int main(void) {
     decisions();
     seasons();
+    flag_list();
+    live_load();
     rain();
     printf("Weather and rain checks passed (observe = %d)\n", WEATHER_OBSERVE);
     return 0;
