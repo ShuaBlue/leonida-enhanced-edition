@@ -72,7 +72,7 @@ static int wf_flag_use(uint32_t *count) {
     _Static_assert(sizeof chunk[0] == 12, "flag entry");
     uint64_t entries;
     int used = 0;
-    if (cf_prd(NULL, g_base + WF_FLAGS, count, 4) || !*count || *count > 16384 ||
+    if (cf_prd(NULL, g_base + WF_FLAGS, count, 4) || !*count || *count > 65536 ||
         cf_prd(NULL, g_base + WF_FLAGS + 8, &entries, 8) || !entries) return -1;
     for (uint32_t i = 0; i < *count; i += 256) {
         uint32_t n = *count - i < 256 ? *count - i : 256;
