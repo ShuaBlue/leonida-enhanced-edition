@@ -26,10 +26,12 @@
 #define CA_HEAP_SZ  0xE6E1B08u           /* caves:ignore: its size (default 0xD00000) */
 #define CA_MOD_VA   0x080414000000ull    /* the UI bytecode module where it usually is */
 #define CA_MOD_SIZE 0x460000ull
-#define CA_MOD_META 0x45B270ull          /* class header +0x28 points here in the module */
-#define CA_OFF_CTRL 0x334EF8ull          /* ATM controller class */
-#define CA_OFF_STEP 0x316968ull          /* its step widget class */
-static const uint64_t CA_H_CTRL[2] = { 0x5595AE7A62A51C7Bull, 0x000008595B70DEA0ull };   /* class +0x10 */
+/* 01.003.001 module, read on the console 2026-12-21: both classes and the meta block moved; the controller's second
+   word changed (0x859 to 0x857 in its top half), the step widget's did not. */
+#define CA_MOD_META 0x45C300ull          /* class header +0x28 points here in the module */
+#define CA_OFF_CTRL 0x335E48ull          /* ATM controller class */
+#define CA_OFF_STEP 0x3179C8ull          /* its step widget class */
+static const uint64_t CA_H_CTRL[2] = { 0x5595AE7A62A51C7Bull, 0x000008575B70DEA0ull };   /* class +0x10 */
 static const uint64_t CA_H_STEP[2] = { 0x32841824BD58CAB9ull, 0x000004C77C66D4A4ull };
 #include "cash_picker.h"
 #define CA_GAP_MS 35                      /* after a pulse was taken, before the next one */
