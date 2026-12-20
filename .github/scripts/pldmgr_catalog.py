@@ -55,6 +55,7 @@ def main():
         sys.exit(f"icon data URI is {len(icon)} chars, limit is {MAX_ICON_URI}")
 
     gh = f"https://github.com/{a.repo}"
+    game = "01.002.001" if a.tag.startswith("v1.") else "01.003.001"
     catalog = {
         "name": NAME,
         "icons_url": "icons.json",
@@ -69,7 +70,7 @@ def main():
                 "checksum": sha256(a.elf),
                 "category": "Games",
                 "author": a.repo.split("/")[0],
-                "description": "Patches for GTA VI 01.002.001. Load it before you start the game.",
+                "description": f"For GTA VI {game} only. Load it before you start the game.",
                 "details_url": f"https://raw.githubusercontent.com/{a.repo}/{a.tag}/README.md",
                 "source": gh,
                 "icon_key": PAYLOAD_ID,

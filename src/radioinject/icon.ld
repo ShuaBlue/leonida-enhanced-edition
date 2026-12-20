@@ -1,14 +1,14 @@
-IC      = 0xE7C6E50;
-NAMES   = 0x8F6B880;
-FACTORY = 0x8EE1900;
-GETTEX  = 0x8EF1290;
+IC      = 0xE6E2E50;
+NAMES   = 0x8ECB880;
+FACTORY = 0x8E418B0;
+GETTEX  = 0x8E51250;
 ENTRY(icon_hook)
 SECTIONS {
-  /* free: 0x8F6AE70..0x8F6AFDF (0x8F6AFE0 = the 20-byte "no song line" cave) */
-  . = 0x8F6AE70;
+  /* See src/port/caves.map for the icon reservation. */
+  . = 0x8ECAE70;
   .text : { *(.text.0hook) *(.text*) }
-  ASSERT(. <= 0x8F6AFE0, "icon hook too big")
-  . = 0xE7C6E80;
+  ASSERT(. <= 0x8ECAFE0, "icon hook too big")
+  . = 0xE6E2E80;
   .rodata : { *(.rodata*) *(.data*) *(.bss*) *(COMMON) }
   ASSERT(SIZEOF(.rodata) == 0, "no constants in memory")
   /DISCARD/ : { *(.eh_frame*) *(.comment) *(.note*) }

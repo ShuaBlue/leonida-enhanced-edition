@@ -21,8 +21,10 @@ GEN := vi_radio_elf.h radiocustom_elf.h ri_cave.h ri_iconhook.h ri_icon.h
 
 all: leonida-ee.elf
 
-leonida-ee.elf: vipatch.c patches.h colorfilter.h label_text.h radio_scan.h iconpick2.h $(GEN)
+leonida-ee.elf: vipatch.c game_build.h patches.h cash.h cash_picker.h colorfilter.h weather.h weather_runtime.h label_text.h radio_scan.h radio/game_data.h iconpick2.h \
+               caves.map port/caves.map check_caves.py port/check_asm.py $(wildcard asm/*.asm hz120/*.asm) $(GEN)
 	python3 check_caves.py
+	python3 port/check_asm.py
 	python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h
 	$(CC) $(CFLAGS) -o $@ vipatch.c
 
@@ -38,13 +40,13 @@ ri_iconhook.h: radioinject/icon.c radioinject/icon.ld radioinject/build_icon.sh
 radiocustom_elf.h: radio/custom/radiocustom.elf
 	xxd -i -n radiocustom_elf $< > $@
 
-radio/custom/radiocustom.elf: radio/custom/radiocustom.c radio/custom/offcave.asm radio/custom/skipcave.asm radio/custom/build.sh
+radio/custom/radiocustom.elf: radio/custom/radiocustom.c radio/game_data.h radio/custom/offcave.asm radio/custom/skipcave.asm radio/custom/build.sh
 	bash radio/custom/build.sh
 
 vi_radio_elf.h: radio/vi-radio.elf
 	xxd -i -n vi_radio_elf $< > $@
 
-radio/vi-radio.elf: radio/CMakeLists.txt $(wildcard radio/player/*.[ch] radio/svc/*.[ch] radio/third_party/*)
+radio/vi-radio.elf: radio/CMakeLists.txt radio/game_data.h $(wildcard radio/player/*.[ch] radio/svc/*.[ch] radio/third_party/*)
 	$(PS5_PAYLOAD_SDK)/bin/prospero-cmake -S $(ONIONHEN) -B $(RADIO_OBJ) -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	  -DPS5_PAYLOAD_SDK=$(PS5_PAYLOAD_SDK) -DVI_PATCH_RADIO_DIR=$(CURDIR)/radio >/dev/null
 	ninja -C $(RADIO_OBJ) vi_radio

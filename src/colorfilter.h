@@ -9,27 +9,34 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CF_MODS_PTR 0xD797170u   /* u64 -> array of modifier pointers (index = what the override slot takes) */
-#define CF_MODS_N   0xD797178u   /* u16 count */
-#define CF_DICT_PTR 0xD797188u   /* u64 -> 16-byte {u32 joaat(name), u32, u64 modifier}, sorted ascending (unsigned) */
-#define CF_DICT_N   0xD797190u   /* u16 count */
-#define CF_OV_IDX   0xD79C5A4u   /* i32: override slot, applied every frame (0xA72810) while CF_OV_ON == 1 */
-#define CF_OV_STR   0xD79C5A8u   /* f32 strength */
-#define CF_OV_ON    0xD79C5ACu   /* u8 */
+#define CF_MODS_PTR 0xD6B2BC0u   /* u64 -> array of modifier pointers (index = what the override slot takes) */
+#define CF_MODS_N   0xD6B2BC8u   /* u16 count */
+#define CF_DICT_PTR 0xD6B2BD8u   /* u64 -> 16-byte {u32 joaat(name), u32, u64 modifier}, sorted ascending (unsigned) */
+#define CF_DICT_N   0xD6B2BE0u   /* u16 count */
+#define CF_OV_IDX   0xD6B8084u   /* i32: override slot, applied every frame (0x973266) while CF_OV_ON == 1 */
+#define CF_OV_STR   0xD6B8088u   /* f32 strength */
+#define CF_OV_ON    0xD6B808Cu   /* u8 */
 
 /* Own presets (CF_VARS): the host is the first modifier with no params of its own (count 0, params at its inline slot
    obj+0x10, flags +0x48 0, +0x20 0, no second array +0x28). Its params pointer is aimed at CF_HOST_BUF (in the payload's
-   own memory block, vipatch.c OWN_RVA; up to 1.9.1 it was free bss at CF_HOST_BUF_OLD) and its group (+0x50, blend order) set to 5000 like Miami Pink: group 0 is
+   own memory block, vipatch.c OWN_RVA) and its group (+0x50, blend order) set to 5000 like Miami Pink: group 0 is
    overwritten by the game's base grade. The host then goes through the override slot like any game modifier.
-   Params are 12 bytes {u32 var, f32 A, f32 B}. Vars (mapped on console): 679-681 full-screen tint
-   color, 654 saturation, 984 = 1/1 photo mode grading on, then 1003 saturation and 1007 contrast. */
+   Params are 12 bytes {u32 var, f32 A, f32 B}. */
 #define CF_HOST_BUF     0xE801000u   /* own memory block (OWN_RVA + 0x1000), 0x100 bytes */
-#define CF_HOST_BUF_OLD 0xE7C7C00u   /* eboot bss buffer of payloads up to 1.9.1: still recognised as ours (caves:ignore) */
 #define CF_HOST_MAX   21u          /* 21 * 12 = 252 bytes */
 #define CF_HOST_GROUP 5000
 
 enum { CF_GAME = 0, CF_VARS = 1 };
+/* Timecycle field numbers from 01.003.001. The earlier game's field names
+   still match, but five inserted entries shifted these numeric indices. */
+enum {
+    CF_SATURATION = 659,
+    CF_TINT_R = 684, CF_TINT_G = 685, CF_TINT_B = 686,
+    CF_PHOTO_GRADE = 989, CF_PHOTO_SATURATION = 1008, CF_PHOTO_CONTRAST = 1012
+};
 struct cf_prm { uint32_t var; float a, b; };
+_Static_assert(sizeof(struct cf_prm) == 12 && CF_HOST_MAX * sizeof(struct cf_prm) <= 256,
+               "colour preset parameter layout");
 struct cf_preset { const char *name; uint8_t kind; uint32_t hash; uint8_t def_strength; const struct cf_prm *vars; uint8_t nvars; };
 
 /* rd / wr return 0 when the whole range was read / written */
@@ -72,7 +79,17 @@ static int cf_find(const struct cf_mem *m, uint32_t hash, int32_t *idx) {
     return -1;
 }
 
-/* the host modifier: index and object address. An earlier payload run may have left it pointing at CF_HOST_BUF(_OLD). */
+/* Only an unused modifier or one already holding our parameter list can host a preset. */
+static int cf_host_usable(const struct cf_mem *m, uint64_t obj) {
+    uint8_t o[0x54]; uint32_t cnt, f20, flags; uint64_t p, p2;
+    if (!obj || (obj & 7) || obj > UINT64_MAX - sizeof o || m->rd(m->ctx, obj, o, sizeof o)) return 0;
+    memcpy(&cnt, o + 4, 4); memcpy(&p, o + 8, 8); memcpy(&f20, o + 0x20, 4);
+    memcpy(&p2, o + 0x28, 8); memcpy(&flags, o + 0x48, 4);
+    if (f20 || p2 || flags) return 0;
+    if (p == m->base + CF_HOST_BUF) return cnt <= CF_HOST_MAX;
+    return cnt == 0 && p == obj + 0x10;
+}
+
 static int cf_host_find(const struct cf_mem *m, int32_t *idx, uint64_t *obj) {
     uint64_t mp = 0; uint16_t mn = 0;
     if (m->rd(m->ctx, m->base + CF_MODS_PTR, &mp, 8) || m->rd(m->ctx, m->base + CF_MODS_N, &mn, 2) || !mp) return -1;
@@ -80,12 +97,7 @@ static int cf_host_find(const struct cf_mem *m, int32_t *idx, uint64_t *obj) {
         uint64_t buf[256]; uint32_t k = mn - i < 256 ? mn - i : 256;
         if (m->rd(m->ctx, mp + (uint64_t)i * 8, buf, k * 8)) return -1;
         for (uint32_t j = 0; j < k; j++) {
-            uint8_t o[0x50]; uint32_t cnt, f20, flags; uint64_t p, p2;
-            if (!buf[j] || m->rd(m->ctx, buf[j], o, sizeof o)) continue;
-            memcpy(&cnt, o + 4, 4); memcpy(&p, o + 8, 8); memcpy(&f20, o + 0x20, 4); memcpy(&p2, o + 0x28, 8);
-            memcpy(&flags, o + 0x48, 4);
-            int ours = p == m->base + CF_HOST_BUF || p == m->base + CF_HOST_BUF_OLD;
-            if (f20 || p2 || flags || !(ours || (cnt == 0 && p == buf[j] + 0x10))) continue;
+            if (!cf_host_usable(m, buf[j])) continue;
             *idx = (int32_t)(i + j); *obj = buf[j];
             return 0;
         }
@@ -93,10 +105,16 @@ static int cf_host_find(const struct cf_mem *m, int32_t *idx, uint64_t *obj) {
     return -1;
 }
 
-/* puts params on the host: count 0 while the array changes, the count last */
-static int cf_host_set(const struct cf_mem *m, uint64_t obj, const struct cf_prm *v, uint32_t n) {
+/* A save load can replace the table without changing its size. Verify the
+   current slot still names this object before replacing its parameters. */
+static int cf_host_set(const struct cf_mem *m, int32_t idx, uint64_t obj, const struct cf_prm *v, uint32_t n) {
     uint32_t zero = 0, cap = CF_HOST_MAX; uint64_t ptr = m->base + CF_HOST_BUF; int32_t g = CF_HOST_GROUP;
-    if (n > CF_HOST_MAX) n = CF_HOST_MAX;
+    uint64_t table, current;
+    if (n > CF_HOST_MAX || (n && !v) || idx < 0 || idx >= cf_mods_count(m) ||
+        m->rd(m->ctx, m->base + CF_MODS_PTR, &table, 8) || !table ||
+        table > UINT64_MAX - (uint64_t)(idx + 1) * 8 ||
+        m->rd(m->ctx, table + (uint64_t)idx * 8, &current, 8) || current != obj ||
+        !cf_host_usable(m, current)) return -1;
     return m->wr(m->ctx, obj + 4, &zero, 4) || (n && m->wr(m->ctx, ptr, v, n * sizeof *v)) ||
            m->wr(m->ctx, obj + 8, &ptr, 8) || m->wr(m->ctx, obj, &cap, 4) || m->wr(m->ctx, obj + 0x50, &g, 4) ||
            m->wr(m->ctx, obj + 4, &n, 4);
@@ -139,12 +157,10 @@ static int cf_slot_clear(const struct cf_mem *m) {
 /* one step (every ~100 ms). want_idx < 0 = filter off. */
 static int cf_step(const struct cf_mem *m, struct cf_state *st, int32_t want_idx, float want_s) {
     uint8_t on = 0; int32_t idx = -1; float s = 0.0f;
-    if (cf_slot_rd(m, &on, &idx, &s)) return CF_EV_ERR;
-    /* ours: what we wrote last, or what we were writing when a write failed half way (idx already new).
-       A game effect that uses the very same index is taken for ours: accepted, the index cannot tell them apart.
-       The payload thread is not synchronized with the game: a game write between our read and write is
-       overwritten once and sorted out on the next step. */
-    int ours = st->mode == CF_APPLYING && on == 1 && (idx == st->idx || idx == want_idx);
+    if (cf_slot_rd(m, &on, &idx, &s) || on > 1) return CF_EV_ERR;
+    /* A newly selected preset may already be active as a game effect.
+       Only claim the last index we actually applied. */
+    int ours = st->mode == CF_APPLYING && on == 1 && idx == st->idx;
     /* the game in use: on with a real index. On with index -1 applies nothing: the game leaves the slot like that
        after a restart (console, 2026-12-01), so it counts as free. */
     int busy = on == 1 && idx >= 0;
@@ -161,19 +177,21 @@ static int cf_step(const struct cf_mem *m, struct cf_state *st, int32_t want_idx
     }
     if (busy && !ours) { st->mode = CF_YIELDED; st->game_idx = idx; return CF_EV_YIELD; }
     if (ours && idx == want_idx && s == want_s) return CF_EV_NONE;   /* same values we wrote: exact compare is fine */
+    /* A failed switch must not leave a new index paired with an old
+       strength. The next poll retries with the slot inactive. */
+    if (ours && idx != want_idx && cf_slot_clear(m)) return CF_EV_ERR;
     if (cf_slot_wr(m, 1, want_idx, want_s)) return CF_EV_ERR;
     st->mode = CF_APPLYING; st->idx = want_idx;
     return CF_EV_WROTE;
 }
 
-/* after a payload restart the slot may still hold a filter we wrote: take it back as ours (any of our preset
-   indices counts, like the same-index rule in cf_step). Returns 1 when taken back. */
-static int cf_adopt(const struct cf_mem *m, struct cf_state *st, const int32_t *idx, int n) {
+/* After a restart, reclaim only the active preset from the previous run.
+   Another known preset could now be the game's own effect. */
+static int cf_adopt(const struct cf_mem *m, struct cf_state *st, int32_t prior) {
     uint8_t on = 0; int32_t cur = -1; float s = 0.0f;
-    if (cf_slot_rd(m, &on, &cur, &s) || on != 1 || cur < 0) return 0;
-    for (int i = 1; i < n; i++)
-        if (idx[i] == cur) { st->mode = CF_APPLYING; st->idx = cur; st->game_idx = -1; return 1; }
-    return 0;
+    if (prior < 0 || cf_slot_rd(m, &on, &cur, &s) || on != 1 || cur != prior) return 0;
+    *st = (struct cf_state){ CF_APPLYING, cur, -1 };
+    return 1;
 }
 
 /* ---- rows: Color filter (preset 0..n-1, 0 = Off) and Filter strength (0..10 = 0..100 %) */

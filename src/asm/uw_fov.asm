@@ -1,5 +1,6 @@
-; GTA VI (PPSA38500 v01.002.001) ultrawide: projection caves (nasm, flat binary at CAVE).
-; Build: build_uw.py (passes -DMODE=0/1 and the float constants below as -D values).
+; GTA VI (PPSA38500 v01.003.001) ultrawide: projection caves (nasm, flat binary at CAVE).
+; For gW21/gW32 use -DMODE=1 -DASP_LO=0x3fdf0123 -DASP_RANGE=0x91a2c with
+; -DTARGET=0x40155555 or -DTARGET=0x40638e39. Only MODE 1 fits the 76-byte reservation.
 ;
 ; Method ported from Kemerd / VIctory-NVIDIA-RT (GPL-3), crates/victory-gpu/src/aspect.rs:
 ;   - projection() filter: only a projection whose aspect sits at the console 16:9 within 2 %
@@ -23,26 +24,26 @@
 
 bits 64
 %ifndef CAVE
-%define CAVE 0x8F6A220
+%define CAVE 0x8ECA220
 %endif
 org CAVE
 %define RVA(x) ($$ + (x) - CAVE)
 
-%define G_ASPECT     0xE7BBB18      ; float: display aspect (w/h), written by 0x3F73E17 / 0x6F78180
-%define G_DEBUGFLAGS 0xD826A14      ; byte tested by the original instruction at 0xA78625
+%define G_ASPECT     0xE6D8238      ; float: display aspect (w/h), written by 0x3D1DCCA / 0x6E923B3
+%define G_DEBUGFLAGS 0xD742854      ; byte tested by the original instruction at 0x979C75
 
 ; return addresses (instruction after each patched one)
-%define RET_C1  0xA7A363
-%define RET_C2  0xA7A454
-%define RET_R1  0xA7862C
-%define RET_P1  0x196C044
-%define RET_A1  0xA7A314
+%define RET_C1  0x97C0B3
+%define RET_C2  0x97C1A8
+%define RET_R1  0x979C7C
+%define RET_P1  0x173A364
+%define RET_A1  0x97C064
 
 %if MODE == 0
-; ---- C1: hook 0xA7A35B  (was: vmovss xmm0, [rbp-0xe30] = camera frame FOV -> viewport +0x6d8)
+; ---- C1: hook 0x97C0AB  (was: vmovss xmm0, [rbp-0xe30] = camera frame FOV -> viewport +0x6d8)
 c1:
         push    rax
-        mov     eax, [rbp-0xee0]        ; display aspect copy of this function
+        mov     eax, [rbp-0xef0]        ; display aspect copy of this function
         sub     eax, ASP_LO
         cmp     eax, ASP_RANGE
         mov     eax, [rbp-0xe30]        ; FOV (degrees, vertical)
@@ -52,11 +53,11 @@ c1:
         pop     rax
         jmp     RVA(RET_C1)
 
-; ---- C2: hook 0xA7A44C  (was: vmovsd xmm0, [rbp-0xe30] = {FOV, near} -> viewport +0x880, the
+; ---- C2: hook 0x97C1A0  (was: vmovsd xmm0, [rbp-0xe30] = {FOV, near} -> viewport +0x880, the
 ;          "previous frame" pair used for the second (motion) projection next frame)
 c2:
         push    rax
-        mov     eax, [rbp-0xee0]
+        mov     eax, [rbp-0xef0]
         sub     eax, ASP_LO
         cmp     eax, ASP_RANGE
         mov     eax, [rbp-0xe30]
@@ -67,10 +68,10 @@ c2:
         pop     rax
         jmp     RVA(RET_C2)
 
-; ---- R1: hook 0xA78625  (was: test byte [0xD826A14], 4) right after the camera frame was
-;          pushed to the render buffer slot 0xDCC8350 + 0x1CC0 + idx*0xB0 (rbx = 0xDCC8350,
+; ---- R1: hook 0x979C75  (was: test byte [0xD742854], 4) right after the camera frame was
+;          pushed to the render buffer slot 0xDBE4580 + 0x1CC0 + idx*0xB0 (rbx = 0xDBE4580,
 ;          r12 = idx). Widens that slot's FOV (+0x50) so render-side users (screen-size / LOD
-;          code such as 0x1943E7D, which pairs it with the viewport aspect) match the projection.
+;          code such as 0x32FCDC0, which pairs it with the viewport aspect) match the projection.
 r1:
         push    rax
         push    rcx
@@ -89,8 +90,8 @@ r1:
         jmp     RVA(RET_R1)
 %endif
 
-; ---- P1: hook 0x196C03C  (was: vmovss [rbx+0x6dc], xmm1) = the join in grcViewport::Perspective
-;          (0x196C010: xmm0 fov, xmm1 aspect, xmm2 near, xmm3 far; aspect 0 = from the window).
+; ---- P1: hook 0x173A35C  (was: vmovss [rbx+0x6dc], xmm1) = the join in grcViewport::Perspective
+;          (0x173A330: xmm0 fov, xmm1 aspect, xmm2 near, xmm3 far; aspect 0 = from the window).
 p1:
         vmovd   eax, xmm1
         sub     eax, ASP_LO
@@ -108,8 +109,8 @@ p1:
         jmp     RVA(RET_P1)
 
 %if MODE == 1
-; ---- A1: hook 0xA7A30C  (was: vmovss xmm1, [0xE7BBB18]) = the display aspect the camera
-;          function copies to [rbp-0xee0] (current) and later to +0x88c (previous frame).
+; ---- A1: hook 0x97C05C  (was: vmovss xmm1, [0xE6D8238]) = the display aspect the camera
+;          function copies to [rbp-0xef0] (current) and later to +0x88c (previous frame).
 a1:
         vmovss  xmm1, [rel RVA(G_ASPECT)]
         vmovd   eax, xmm1

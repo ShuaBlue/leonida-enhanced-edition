@@ -1,0 +1,67 @@
+# Leonida Enhanced Edition 2.0.0, GTA VI 01.003.001. All addresses are RVAs, ends exclusive.
+# Text 0x8EC92CC..0x8ECC000, BSS 0xE6E1DA8..0xE6E4000, own 0xE800000..0xE840000.
+# The read-only segment ends 16 bytes before the next page and has no reservations.
+# Reservations include pending features. External mods' 01.002.001 ranges do not establish compatibility.
+#
+# zone | start     | end (excl.) | owner                  | excl     | note
+text   | 0x8EC92E0 | 0x8EC9380   | First person           |          | camera switch
+text   | 0x8EC9380 | 0x8EC9400   | Own block loader       |          |
+text   | 0x8EC9400 | 0x8EC9580   | Unlock hidden settings |          | names, requests, lookup
+text   | 0x8ECA220 | 0x8ECA26C   | Ultrawide 21:9         | uw       |
+text   | 0x8ECA220 | 0x8ECA26C   | Ultrawide 32:9         | uw       |
+text   | 0x8ECA270 | 0x8ECA39E   | FOV                    |          | third person
+text   | 0x8ECA600 | 0x8ECA940   | Gyro aim               |          | XML .text
+text   | 0x8ECAB60 | 0x8ECABBA   | No criminal profile    |          | set, load and update
+text   | 0x8ECAE70 | 0x8ECAFE0   | Custom radio           |          | wheel icon
+text   | 0x8ECB000 | 0x8ECB3D0   | Freecam                |          |
+text   | 0x8ECB700 | 0x8ECB744   | Custom radio           |          | off
+text   | 0x8ECB780 | 0x8ECB880   | Custom radio           |          | skip
+text   | 0x8ECB880 | 0x8ECB992   | Unlock hidden settings |          | names, row lookup
+text   | 0x8ECBC00 | 0x8ECBDD0   | Gyro aim               |          | XML .text2
+text   | 0x8ECBE00 | 0x8ECBEF0   | 120 Hz                 |          |
+text   | 0x8ECBF00 | 0x8ECBF5A   | No Bloom               |          |
+text   | 0x8ECBFA8 | 0x8ECBFF8   | FOV                    |          | first person
+#
+bss    | 0xE6E1E00 | 0xE6E1E18   | Own block loader       |          | state
+bss    | 0xE6E1F00 | 0xE6E1FD0   | Unlock hidden settings |          | row blocks 21 and 22
+bss    | 0xE6E2000 | 0xE6E2B00   | Custom radio           |          | station and asset copy
+bss    | 0xE6E2B00 | 0xE6E2C10   | Gyro aim               |          | XML state
+bss    | 0xE6E2CC0 | 0xE6E2F60   | Custom radio           |          | song text, state, icon and counters
+bss    | 0xE6E3010 | 0xE6E3014   | Unlock hidden settings |          | label lookup counter
+bss    | 0xE6E3020 | 0xE6E30F0   | Unlock hidden settings |          | row blocks 17 and 18
+bss    | 0xE6E3180 | 0xE6E31C0   | Custom radio           |          | name capture
+bss    | 0xE6E3200 | 0xE6E32C0   | Unlock hidden settings |          | list, both pointers target 0xE6E3220
+bss    | 0xE6E32C0 | 0xE6E3380   | Unlock hidden settings |          | 20 visible row pointers and a terminator
+bss    | 0xE6E3380 | 0xE6E3450   | Unlock hidden settings |          | row blocks 19 and 20
+bss    | 0xE6E3500 | 0xE6E3BE8   | Unlock hidden settings |          | row blocks 0 through 16
+bss    | 0xE6E3D00 | 0xE6E3D5C   | Unlock hidden settings |          | 23 row values
+bss    | 0xE6E3E00 | 0xE6E3E80   | Freecam                |          | state
+bss    | 0xE6E3E80 | 0xE6E3EC0   | 120 Hz                 |          | state
+bss    | 0xE6E3F20 | 0xE6E3F30   | Unlock hidden settings |          | requests
+bss    | 0xE6E3F80 | 0xE6E3F90   | FOV                    |          | third and first person values
+#
+own    | 0xE800000 | 0xE800600   | Gyro aim               |          | .text
+own    | 0xE800600 | 0xE800800   | Gyro aim               |          | .text2
+own    | 0xE800800 | 0xE800900   | Gyro aim               |          | .rodata
+own    | 0xE800900 | 0xE800A00   | Gyro aim               |          | settings and state
+own    | 0xE801000 | 0xE801100   | Color filter           |          | preset parameters
+own    | 0xE801100 | 0xE801200   | Color filter           |          | apply, index and strength
+own    | 0xE802000 | 0xE8021A0   | Custom radio           |          | gate, quiet, random pick, no track
+own    | 0xE802200 | 0xE802230   | Custom radio           |          | next skip
+own    | 0xE802300 | 0xE8023C0   | Custom radio           |          | name capture
+own    | 0xE802400 | 0xE802440   | Custom radio           |          | blank label
+own    | 0xE802480 | 0xE8024C0   | Custom radio           |          | stay
+own    | 0xE802800 | 0xE802C00   | Custom radio           |          | player
+own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap
+own    | 0xE802C80 | 0xE802CA0   | Custom radio           |          | wave player
+own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | icon selection
+own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | selection and state
+own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | button and text
+own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | wait
+own    | 0xE803700 | 0xE803840   | Smooth steering        |          |
+own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state
+own    | 0xE803900 | 0xE803A00   | ATM cash steps         |          | pad
+own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | state
+own    | 0xE804EC0 | 0xE808000   | Unlock hidden settings |          | tab records, lists, strings and guarded gaps
+own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel labels
+own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks

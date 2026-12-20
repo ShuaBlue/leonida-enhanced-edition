@@ -1,5 +1,12 @@
 # Leonida Enhanced Edition
 
+**2.0.0 is in development for GTA VI `PPSA38500` 01.003.001 only.**
+In-game validation is pending. Do not load 1.2.0 on 01.003.001.
+If you play 01.002.001, stay on [1.2.0](https://github.com/lowbit/leonida-enhanced-edition/releases/tag/v1.2.0).
+
+The [port notes](src/port/README.md) list the local checks and unfinished features.
+The installation guide, settings, feature table and test results below describe **1.2.0 on 01.002.001**.
+
 A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game runs: higher frame rate, 120 Hz,
 weather and rain fixes, a radio station with your own music, extra camera and picture options, and a settings tab
 in the game's own menu.
@@ -8,14 +15,11 @@ Leonida Enhanced Edition is a maintained continuation of [VI-Patch](https://gith
 based on VI-Patch 1.9.5 and keeping its history. It adds the fixes from pull requests that were waiting upstream,
 leaves out a few features (see "Changes from VI-Patch 1.9.5"), and builds every file it ships from this repository.
 
-**Game version: GTA VI `PPSA38500` version 01.002.001 only.** Every patch checks the game's original bytes before it
-writes anything; on any other version the patches are skipped and the log says so.
-
-## Install
+## Install 1.2.0 on 01.002.001
 
 Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsPLK (the Y2JB autoloader bundles it):
 
-1. Download `leonida-ee.elf` from the [latest release](https://github.com/lowbit/leonida-enhanced-edition/releases/latest).
+1. Download `leonida-ee.elf` from [release 1.2.0](https://github.com/lowbit/leonida-enhanced-edition/releases/tag/v1.2.0).
    The release lists its SHA-256.
 2. In Payload Manager, upload `leonida-ee.elf` and add it to the autoload list, after kstuff.
 3. If VI-Patch is in your autoload list, take it out. Only one of the two can run (they use the same lock port and
@@ -25,8 +29,8 @@ Use [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) by itsP
    Enhanced stops it when GTA VI starts.
 5. Start GTA VI. A notification lists how many patches went in.
 
-Or add this source in Payload Manager (Settings, Manage Sources) to install and update it from there:
-`https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
+For the 1.2.0 source in Payload Manager, use
+`https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`.
 
 Any other ELF loader works too: send `leonida-ee.elf` to it before you start the game. The payload stays running
 and patches the game again at every start. An update only takes effect after the old payload process has ended
@@ -102,12 +106,12 @@ Ultrawide 32:9=0
 FOV=1
 ```
 
-## Features
+## Features in 1.2.0
 
-"Tested" is the result of the console tests of this release on a base PS5 (FW 13.00): "Yes (console)" when the
+"Tested" refers to the 1.2.0 feature set on a base PS5 (FW 13.00). "Yes (console)" means the
 feature was seen working in the game, "Partly" with what was not covered, "Not yet" when it was not tried.
 
-| Feature | Key (default) | What it does | Tested |
+| Feature | Key (default) | What it does | Tested on 01.002.001 |
 |---|---|---|---|
 | 60 FPS | `60 FPS` (on) | Removes the 30 fps cap. | Yes (console; frame time read back, pacing on a TV not judged) |
 | 40 FPS | `40 FPS` (off) | A steady 40 fps; needs 120 Hz output. When 120 Hz does not come on (120 Hz off, a 60 Hz screen, or the payload loaded after GTA started), 40 FPS is left out and the game keeps its own 30. Use 60 FPS or 40 FPS, not both. | Partly: applied with 120 Hz on and the frame time read back; left out as described with 120 Hz off and after a late load; a screen without 120 Hz not tried; how it feels on a TV not judged yet |
@@ -143,7 +147,7 @@ Smooth steering, ATM cash steps, and the Weather fix's clearing of leftover weat
 
 ## Known limits
 
-- Only GTA VI `PPSA38500` version 01.002.001. On any other version the patches are skipped.
+- Use 1.2.0 only with GTA VI `PPSA38500` 01.002.001. Its data writes depend on that version.
 - Load the payload before you start GTA VI (autoload does that). Loaded after the game has started, it cannot turn
   on 120 Hz (so 40 FPS is left out too), and the Close game fix comes too late: Close Game can then end in
   CE-108255-1, so save first. A notification says so when this happens.
@@ -213,7 +217,7 @@ author's own and were never published.
 
 Every push and pull request runs `src/check_caves.py` and the host tests in `src/tests/` on GitHub
 (`.github/workflows/check.yml`).
-`src/caves.map` records which bytes of the game's free areas each patch owns, and those of other GTA VI mods.
+`src/port/caves.map` records the 01.003.001 layout. The original `src/caves.map` covers the old XML and pending code.
 
 ## Credits
 

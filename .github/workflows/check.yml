@@ -19,7 +19,10 @@ jobs:
 
       - name: Host tests
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc src/tests/test_label_text.c -o "$RUNNER_TEMP/test_label_text"
-          "$RUNNER_TEMP/test_label_text"
-          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc src/tests/test_radio_scan.c -o "$RUNNER_TEMP/test_radio_scan"
-          "$RUNNER_TEMP/test_radio_scan"
+          for test in src/tests/test_*.c; do
+            output="$RUNNER_TEMP/$(basename "$test" .c)"
+            cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc "$test" -o "$output"
+            "$output"
+          done
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc -DWEATHER_OBSERVE=1 src/tests/test_weather.c -o "$RUNNER_TEMP/weather-observe"
+          "$RUNNER_TEMP/weather-observe"

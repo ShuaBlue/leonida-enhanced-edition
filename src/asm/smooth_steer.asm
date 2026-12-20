@@ -1,7 +1,7 @@
 ; Smooth steering (payload only, own memory block 0xE803700). Port of Diner0l's GTA6-Car-Smooth-Control 1.0 (MIT,
 ; third_party/smooth-control/LICENSE): same code, with RIP-relative addresses and its state moved into the own block.
 ;
-; Hook 0x8412D39 (CPad::Update, 5 B: vmovlps [rbx+0x38], xmm8, the left stick store after the game's radial dead zone)
+; Hook 0x838A8F9 (CPad::Update, 5 B: vmovlps [rbx+0x38], xmm8, the left stick store after the game's radial dead zone)
 ; -> here. The cave does that store, then for pad 0 only, while the player sits in a vehicle, curves the stick's X:
 ;     x -> x * (a + (1 - a) * x * x)      a = linear share (state +0, 0 = the default 0.4)
 ; Full lock stays 1.0; small movements around the centre get finer. On foot and for other pads nothing changes.
@@ -16,10 +16,10 @@ DEFAULT REL
 %define STATE 0xE803880
 ORG CAVE
 
-%define PAD0  0xE063630               ; pad 0 object (RVA)
-%define PED   0xDCDBCB0               ; player ped pointer
-%define POOL  0xDCECE4C               ; entity pool: stride, +0xC index table, +0x1C component array
-%define BACK  0x8412D3E               ; the instruction after the hooked store
+%define PAD0  0xDF7FCB0               ; pad 0 object (RVA)
+%define PED   0xDBF8000               ; player ped pointer
+%define POOL  0xDC0927C               ; entity pool: stride, +0xC index table, +0x1C component array
+%define BACK  0x838A8FE               ; the instruction after the hooked store
 %define R(x)  ($$ + ((x) - CAVE))      ; an RVA as a RIP-relative operand (ORG is the cave's RVA)
 
     vmovlps [rbx+0x38], xmm8

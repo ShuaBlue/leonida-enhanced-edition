@@ -1,16 +1,15 @@
-PAD0   = 0xE063630;
+/* PPSA38500 01.003.001, payload gyro */
+PAD0   = 0xDF7FCB0;
 GSTATE = 0xE800900;   /* payload own memory block (OWN_RVA 0xE800000, vipatch.c) */
-RADIO  = 0xDCEC6C0;
-FCST   = 0xE7C7E00;
-BACK   = 0x8412409;
-CAMF   = 0xD826970;
-RING   = 0xE7C6D80;
-GPDIR  = 0xADB8A30;
-VT_TP  = 0xA2DF1D8;
-VT_FP  = 0xA2DEF70;
+RADIO  = 0xDC08A10;
+FCST   = 0xE6E3E00;
+BACK   = 0x8389FC9;
+GPDIR  = 0xAD0FD40;
+VT_TP  = 0xA23B218;
+VT_FP  = 0xA23AFB0;
 ENTRY(gyro_entry)
 SECTIONS {
-  /* the payload's own memory block (src/caves.map zone "own"), not the eboot caves */
+  /* Payload reservations in src/port/caves.map */
   . = 0xE800000;
   .text : { stub.o(.text) *(.text) }
   ASSERT(. <= 0xE800600, "gyro text too big (0xE800600 = .text2)")

@@ -3,8 +3,7 @@
 
   python3 check_caves.py            check, exit 1 on any problem
   python3 check_caves.py --report   also print the free gaps of each zone
-  python3 check_caves.py --compat   also list, for every other project's range ("ext" rows), the Leonida Enhanced mods that
-                                    overlap it (those cannot run together with it)
+  python3 check_caves.py --compat   also list historical 01.002.001 overlaps from the legacy map
 """
 import os
 import re
@@ -13,19 +12,22 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ZONES = {"text": (0x8F692DC, 0x8F6C000), "bss": (0xE7C54E8, 0xE7C8000), "own": (0xE800000, 0xE840000)}
+TARGET_ZONES = {"text": (0x8EC92CC, 0x8ECC000), "bss": (0xE6E1DA8, 0xE6E4000), "own": ZONES["own"]}
 XML_BASE = 0x400000                 # PS Patch System XML addresses are VAs with the eboot at 0x400000
 SKIP_DIRS = {"third_party"}
 SKIP_FILES = {"ri_icon.h"}          # texture data, no addresses
 
 
-def zone_of(a):
-    for z, (lo, hi) in ZONES.items():
+def zone_of(a, zones=None):
+    if zones is None:
+        return zone_of(a, TARGET_ZONES) or zone_of(a, ZONES)
+    for z, (lo, hi) in zones.items():
         if lo <= a < hi:
             return z
     return None
 
 
-def load_map(path):
+def load_map(path, zones=ZONES):
     rows, errs = [], []
     for n, line in enumerate(open(path, encoding="utf-8"), 1):
         line = line.split("#", 1)[0] if line.lstrip().startswith("#") else line
@@ -40,8 +42,8 @@ def load_map(path):
         tags = excl.split()
         r = dict(zone=zone, start=s, end=e, owner=owner, where=f"caves.map:{n}",
                  ext="ext" in tags, excl=" ".join(x for x in tags if x != "ext"))
-        lo, hi = ZONES.get(zone, (0, 0))
-        if zone not in ZONES:
+        lo, hi = zones.get(zone, (0, 0))
+        if zone not in zones:
             errs.append(f"{r['where']}: unknown zone {zone!r}")
         elif not (lo <= s < e <= hi):
             errs.append(f"{r['where']}: {s:#x}..{e:#x} is not inside the {zone} zone {lo:#x}..{hi:#x}")
@@ -65,12 +67,6 @@ def src_files():
             if fn in SKIP_FILES or not fn.endswith((".c", ".h", ".asm", ".ld", ".xml")):
                 continue
             yield os.path.join(root, fn)
-
-
-def defaults_on(path):
-    """GROUPS names that are on by default (settings.txt), from patches.h."""
-    text = open(path, encoding="utf-8").read()
-    return {name for name, on in re.findall(r'\{\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*[^,]+,\s*\w+\s*\}', text) if on == "1"}
 
 
 def uses_patches_h(path):
@@ -141,7 +137,7 @@ def check(rows, uses):
 
 
 def report(rows):
-    for z, (lo, hi) in ZONES.items():
+    for z, (lo, hi) in TARGET_ZONES.items():
         iv = sorted((r["start"], r["end"]) for r in rows if r["zone"] == z and not r["ext"])
         used, cur, gaps = 0, lo, []
         for s, e in iv:
@@ -158,7 +154,7 @@ def report(rows):
                 print(f"    free {s:#x}..{e:#x}  {e - s} B")
 
 
-def compat(rows, on):
+def compat(rows):
     ours = [r for r in rows if not r["ext"]]
     seen = []
     for x in (r for r in rows if r["ext"]):
@@ -167,31 +163,37 @@ def compat(rows, on):
         seen.append(x["owner"])
         hit = sorted({o["owner"] for o in ours for y in rows if y["ext"] and y["owner"] == x["owner"]
                       and o["start"] < y["end"] and y["start"] < o["end"]})
-        dflt = [h for h in hit if h in on or h == "Own block loader"]
-        print(f"{x['owner']}: " + (", ".join(h + (" (on by default)" if h in dflt else "") for h in hit) or "no clash"))
+        print(f"{x['owner']}: " + (", ".join(hit) or "no clash"))
 
 
 def main():
-    rows, errs = load_map(os.path.join(HERE, "caves.map"))
-    uses, on = [], set()
+    # Old XML and unfinished groups still have their original reservations.
+    # Never infer compatibility with other mods from the old external rows.
+    legacy, errs = load_map(os.path.join(HERE, "caves.map"))
+    rows, target_errors = load_map(os.path.join(HERE, "port", "caves.map"), TARGET_ZONES)
+    errs += target_errors
+    uses = []
     for p in src_files():
         b = os.path.basename(p)
         if b == "patches.h":
             uses += uses_patches_h(p)
-            on = defaults_on(p)
             uses += [u for u in uses_generic(p)]
         elif b.endswith(".xml"):
             uses += uses_xml(p)
         else:
             uses += uses_generic(p)
-    errs += check(rows, uses)
+    current = [u for u in uses if zone_of(u[0], TARGET_ZONES)]
+    pending = [u for u in uses if not zone_of(u[0], TARGET_ZONES)]
+    errs += check(rows, current)
+    errs += check(legacy, pending)
     if "--report" in sys.argv:
         report(rows)
     if "--compat" in sys.argv:
-        compat(rows, on)
+        print("01.002.001 reference only. No 01.003.001 external ranges confirmed.")
+        compat(legacy)
     for e in errs:
         print("caves:", e, file=sys.stderr)
-    print(f"caves: {len(rows)} reservations, {len(uses)} uses checked, {len(errs)} problem(s)",
+    print(f"caves: {len(rows)} target reservations, {len(current)} target and {len(pending)} legacy uses checked, {len(errs)} problem(s)",
           file=sys.stderr if errs else sys.stdout)
     return 1 if errs else 0
 

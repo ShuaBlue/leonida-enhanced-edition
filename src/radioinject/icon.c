@@ -1,17 +1,17 @@
 /* VI-Patch Custom radio: own wheel icon (RADIO-INJECT.md sec. 7). One-shot hook chained in front of the payload names cave
- * at the game's text lookup 0x1F6B340 (runs on the thread that asks for text = a game UI thread, not the audio thread).
- * Pass 1 (IC.req = 1): one 128x128 RGBA image from the game's UI image factory (RVA 0x8EE1900 = RawImage::Create(format 1,
+ * at the game's text lookup 0x1E19C40 (runs on the thread that asks for text = a game UI thread, not the audio thread).
+ * Pass 1 (IC.req = 1): one 128x128 RGBA image from the game's UI image factory (RVA 0x8E418B0 = RawImage::Create(format 1,
  *   1 mip, &{w 128, h 128}, use 0, heap 0, sync 0)), kept alive (+1 on its count at +8), stored in IC.img. It has no GPU
  *   texture yet (+0x10 = 0): the payload fills its pixels first.
  * Pass 2 (IC.req = 3): starts ONE helper thread (libkernel pthread_create, address from the payload) and returns at once.
- *   The helper calls the image's GetTexture (RVA 0x8EF1290, vtable slot 22) with the UI texture manager (IC.tm). Off the
+ *   The helper calls the image's GetTexture (RVA 0x8E51250, vtable slot 22) with the UI texture manager (IC.tm). Off the
  *   render thread that call queues the texture and WAITS until the render thread has made it, so it must never run on a
  *   game thread (the render thread may be waiting for that thread): only our own helper thread waits.
  * Game facts from the user's notes and our dump decode; our own code. Code pages are execute-only: no constants in memory.
  */
 typedef unsigned int u32; typedef unsigned long long u64;
 
-struct IC {                         /* bss 0xE7C6E50 (RVA), 0x28 bytes (0xE7C6E78 = RI_BLANK_ST) */
+struct IC {                         /* bss 0xE6E2E50 (RVA), 0x28 bytes (0xE6E2E78 = RI_BLANK_ST) */
     u32 req;                        /* +0x00 payload: 1 = make the image, 3 = make its texture; hook: 2 / 4 = taken */
     u32 done;                       /* +0x04 hook: 1 = image made, 2 = helper started, 4 = helper start failed; helper: 3 */
     u64 img;                        /* +0x08 hook: the image (0 = factory failed) */

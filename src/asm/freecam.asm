@@ -1,4 +1,4 @@
-; GTA VI (PPSA38500 v01.002.001) Freecam 1.0 by SoftCastleCode: R3 + D-pad Left = free camera on / off.
+; GTA VI (PPSA38500 v01.003.001) Freecam 1.0 by SoftCastleCode: R3 + D-pad Left = free camera on / off.
 ; Build: nasm -f bin -o freecam.bin freecam.asm   (bytes go to RVA CAVE; XML address = RVA + 0x400000)
 ;
 ; While it is on:
@@ -11,25 +11,25 @@
 ; character stands still.
 ;
 ; Hooks (research/FREECAM.md):
-;   H_PAD 0x840F873  mov rdi,[rip+..] (7 bytes) in the per-frame pad manager update 0x840F780, right after the
-;                    4 CPad::Update calls (0x84123B0). Reads pad 1 (0xE063630), moves the camera, then zeroes pad 1
-;                    input while the freecam is on. (Not 0x6F545CB: that pad loop only opens the pads at boot.)
-;   H_CAM 0xA79B4C   lea r14,[rbp-0xe80] (7 bytes) in the camera / viewport update 0xA776F0, just before the
+;   H_PAD 0x8386FD3  mov rdi,[rip+..] (7 bytes) in the per-frame pad manager update 0x8386EE0, right after the
+;                    4 CPad::Update calls (0x8389F70). Reads pad 1 (0xDF7FCB0), moves the camera, then zeroes pad 1
+;                    input while the freecam is on. (Not 0x6E6E9EB: that pad loop only opens the pads at boot.)
+;   H_CAM 0x97B89C   lea r14,[rbp-0xe80] (7 bytes) in the camera / viewport update 0x978D40, just before the
 ;                    stack camFrame [rbp-0xe80] is copied to the viewport (and from there to the render slots and
 ;                    the TAA previous frame). Writes right / forward / up / position (xyz; w kept) there and in the
-;                    global game camera frame 0xD826970 (read directly by hair / fur and other systems).
+;                    global game camera frame 0xD7427B0 (read directly by hair / fur and other systems).
 ; Pad 1 layout: +0x30 held bits (L2 1, R2 2, L1 4, R1 8, R3 0x400, Up 0x1000, Right 0x2000, Down 0x4000,
 ;   Left 0x8000), +0x38 LX, +0x3C LY (forward -1), +0x40 RX, +0x44 RY (up -1), +0x48 + 4*bit analog buttons,
 ;   +0x43C..+0x454 same sticks / triggers again; +0x454.. connection flags, dead zones: never touch.
 ; Camera: Z up; right = forward x up. yaw 0 looks along +Y, positive turns left.
-; Frame time: u32 microseconds at 0xE3BE220.
-; State: S = RVA 0xE7C7E00 (bss tail, zero at start; VI-Patch uses 0xE7C7200..0xE7C7840, 0xE7C7D00.., 0xE7C7F00..).
+; Frame time: u32 microseconds at 0xE2DA8A0.
+; State: S in the BSS tail, initially zero.
 ; No imports, no calls out of the cave, no data in the cave (execute-only). GPRs other than the free ones at H_PAD
 ; are kept.
 
 bits 64
 %ifndef CAVE
-%define CAVE 0x8F6B000
+%define CAVE 0x8ECB000
 %endif
 org CAVE
 %define RVA(x) ($$ + (x) - CAVE)
@@ -48,14 +48,14 @@ org CAVE
         vmovd   %1, r10d
 %endmacro
 
-%define PAD0      0xE063630
-%define PAD_NEXT  0xE064D48     ; qword operand of the replaced H_PAD instruction
-%define GCAM      0xD826970     ; game camera frame: right, forward, up, pos
-%define FRAME_US  0xE3BE220
-%define S         0xE7C7E00
+%define PAD0      0xDF7FCB0
+%define PAD_NEXT  0xDF813C8     ; qword operand of the replaced H_PAD instruction
+%define GCAM      0xD7427B0     ; game camera frame: right, forward, up, pos
+%define FRAME_US  0xE2DA8A0
+%define S         0xE6E3E00
 
-%define RET_PAD   0x840F87A
-%define RET_CAM   0xA79B53
+%define RET_PAD   0x8386FDA
+%define RET_CAM   0x97B8A3
 
 ; S layout
 %define ST_ON     0x00          ; u32 freecam on

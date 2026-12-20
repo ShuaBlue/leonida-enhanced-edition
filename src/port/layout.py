@@ -1,0 +1,207 @@
+"""Check and relocate v1.2.0 LEONIDA tab data for 01.003.001, offline only.
+
+Usage: python3 -B src/port/layout.py OLD_PATCHES_H SITES_CSV [--verify NEW_PATCHES_H | --emit]
+Use - for OLD_PATCHES_H to read the source from git show v1.2.0:src/patches.h.
+--emit prints a copy of the header with ONLY the tab's tail data and row
+defines relocated. The game sites and instructions still need separate work.
+"""
+import argparse
+import csv
+import hashlib
+import re
+import struct
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from check_caves import TARGET_ZONES, check, load_map
+
+BASE = 0x400000
+OWNER = "Unlock hidden settings"
+LINE = re.compile(r'\{(0x[\da-f]+),\s*(\d+),\s*"([\da-f]+)",\s*"([\da-f]+)"\}')
+DEFINE = re.compile(r'^(#define (?:OWNTOG_(?:TITLE|VAL)_\d+|OWN_VAL_[A-F0-9]{8})\s+)0x([A-F0-9]+)u', re.M)
+# Hash the 57 source records, not line numbers or the other features in patches.h.
+ORIGINAL = "0fc9b367a509044682f51cc785b0b0768d98ad52117f4306d305bfbd98b0ef1d"
+# Only these game targets were checked for this build. A scan of a different
+# build can have identical old RVAs and still resolve to unrelated globals.
+GAME_TARGETS = {
+    0x1A1C230: 0x14437D0,
+    0xA0CCF00: 0xA0288E0, 0xA291370: 0xA1ED290,
+    0xE556850: 0xE472F20,
+    0xE5606C8: 0xE47CDC0, 0xE5606D8: 0xE47CDD0, 0xE5606E8: 0xE47CDE0,
+    0xE5606F8: 0xE47CDF0, 0xE560708: 0xE47CE00, 0xE560718: 0xE47CE10,
+    0xE75A7F0: 0xE676EF8, 0xE75A800: 0xE676F08,
+    0xE799350: 0xE6B5A70, 0xE799358: 0xE6B5A78, 0xE79935C: 0xE6B5A7C,
+    0xE799360: 0xE6B5A80, 0xE799380: 0xE6B5AA0, 0xE799384: 0xE6B5AA4,
+    0xE79938C: 0xE6B5AAC, 0xE7C4668: 0xE6E0F28,
+}
+
+
+def move(rva):
+    if 0x9EC8EC0 <= rva < 0x9ECC000:
+        return 0xE804EC0 + rva - 0x9EC8EC0
+    if 0xE7C5600 <= rva < 0xE7C56D0:
+        return 0xE6E1F00 + rva - 0xE7C5600
+    if 0xE7C6000 <= rva < 0xE7C8000:
+        return rva - 0xE4000
+    if 0x8F692DC <= rva < 0x8F6C000:
+        return rva - 0xA0000
+    raise ValueError(f"unexpected tab address {rva:#x}")
+
+
+def pointer_slots(data):
+    """Addresses of the 64-bit VAs in the original records, by field.
+
+    A numeric range check alone also matches four label hashes and the padded
+    tail of 'Unused'. The label pairs and their objects span several lines.
+    """
+    slots = {0x9ECA040, 0x9ECA070, 0x9ECA078, 0x9ECA080, 0xE7C7200, 0xE7C7208}
+    slots.update(range(0x9ECA090, 0x9ECA1A0, 16))   # 17 (global, offset) entries
+    slots.update(range(0x9ECA410, 0x9ECA8D8, 16))   # 77 (hash, object) entries
+    slots.update(range(0x9ECA8D8, 0x9ECADE8, 8))    # 77 (vtable, text) objects and shared vtable
+    slots.update(range(0xE7C72C0, 0xE7C7378, 8))    # 23 objects followed by a null
+    for rva, buf in data.items():
+        if len(buf) == 104:
+            slots.update(rva + off for off in (0, 16, 24, 32, 40, 88, 96))
+    return slots
+
+
+def references(sites):
+    refs = {}
+    with Path(sites).open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            if row["file"] == "patches.h" and row["kind"] == "ptr" and row["label"].startswith(OWNER + " data "):
+                at = int(row["label"].split()[-1], 16)
+                if at in refs:
+                    raise ValueError(f"duplicate tab pointer at {at:#x}")
+                refs[at] = row
+    return refs
+
+
+def omit_world_labels(data):
+    """Remove the World, Weather and Time of Day keys from the lookup list.
+
+    Keys cross a record boundary. Leave all referenced objects, vtables and
+    strings at their relocated addresses, including the unused objects.
+    """
+    addresses = (0x9ECA400, 0x9ECA800)
+    buf = data[addresses[0]] + data[addresses[1]]
+    count = struct.unpack_from("<Q", buf)[0]
+    skip = {0x0EFB93B8, 0x98C00BC0, 0x310C31DC, 0xB801F56C, 0x5204A190}
+    if count != 77 or len(buf) != 2048:
+        raise ValueError("unexpected label list layout")
+    entries = [buf[i:i + 16] for i in range(8, 8 + count * 16, 16)]
+    keys = [struct.unpack_from("<Q", e)[0] for e in entries]
+    if len(set(keys)) != count or not skip.issubset(keys):
+        raise ValueError("unexpected World labels")
+    kept = b"".join(e for k, e in zip(keys, entries) if k not in skip)
+    struct.pack_into("<Q", buf, 0, count - len(skip))
+    buf[8:8 + count * 16] = kept + bytes(16 * len(skip))
+    data[addresses[0]], data[addresses[1]] = buf[:1024], buf[1024:]
+
+
+def relocate(source, sites):
+    """Return a partial header for comparison, without writing to either input."""
+    reservations, errors = load_map(HERE / "caves.map", TARGET_ZONES)
+    before, sep, tail = source.partition("g_names[] = {")
+    body, end, after = tail.partition("};")
+    data = {}
+    for match in LINE.finditer(body):
+        addr, length, orig, value = match.groups()
+        addr, length = int(addr, 16), int(length)
+        if 0x9EC8EC0 <= addr < 0x9ECC000 or 0xE7C54E8 <= addr < 0xE7C8000:
+            if addr in data or orig != "00" * length or len(value) != length * 2:
+                raise ValueError(f"invalid v1.2.0 record at {addr:#x}")
+            data[addr] = bytearray.fromhex(value)
+    digest = hashlib.sha256()
+    for addr, buf in sorted(data.items()):
+        digest.update(struct.pack("<II", addr, len(buf)) + buf)
+    if digest.hexdigest() != ORIGINAL:
+        raise ValueError("expected the unmodified v1.2.0 tab data")
+
+    refs = references(sites)
+    slots = pointer_slots(data)
+    false_matches = {0x9ECA428, 0x9ECA548, 0x9ECA6D8, 0x9ECA7E8, 0x9ECB180}
+    if refs.keys() != slots | false_matches:
+        raise ValueError("scan does not match the v1.2.0 tab fields")
+
+    uses = []
+    for addr, buf in data.items():
+        uses.append((move(addr), len(buf), OWNER, f"record {addr:#x}"))
+        for offset in range(0, len(buf) - 7, 8):
+            at = addr + offset
+            if at not in slots:
+                continue
+            slots.remove(at)
+            ref = refs[at]
+            old = struct.unpack_from("<Q", buf, offset)[0] - BASE
+            if old != int(ref["old_rva"], 16):
+                raise ValueError(f"stale pointer at {at:#x}")
+            if ref["region"].endswith("-tail"):
+                new = move(old)
+                uses.append((new, 1, OWNER, f"pointer at {at:#x}"))
+            else:
+                # The function returning 10, the two vtables and the settings globals.
+                new = int(ref["new_rva"], 16)
+                if new != GAME_TARGETS.get(old) or ref["status"] not in ("found-same", "found-data", "found-data-1ref"):
+                    raise ValueError(f"unverified game target at {at:#x}")
+            struct.pack_into("<Q", buf, offset, BASE + new)
+    if slots:
+        raise ValueError(f"unhandled tab pointer fields {sorted(slots)}")
+    omit_world_labels(data)
+    # The three retired features have no action. Leave their storage out
+    # of the null-terminated list without renumbering live value slots.
+    listing = data[0xE7C72C0]
+    rows = struct.unpack("<24Q", listing)
+    if rows[-1] or len(set(rows[:-1])) != 23 or 0 in rows[:-1]:
+        raise ValueError("unexpected settings row list")
+    kept = [row for i, row in enumerate(rows[:-1]) if i not in (4, 21, 22)]
+    listing[:] = struct.pack("<20Q32x", *kept)
+
+    def line(match):
+        addr = int(match[1], 16)
+        if addr not in data:
+            return match[0]
+        return f'{{{move(addr):#x}, {match[2]}, "{match[3]}", "{data[addr].hex()}"}}'
+
+    def define(match):
+        addr = move(int(match[2], 16))
+        uses.append((addr, 4, OWNER, match[1].strip()))
+        return f"{match[1]}0x{addr:X}u"
+
+    after, count = DEFINE.subn(define, after)
+    if count != 65:
+        raise ValueError("expected the v1.2.0 title and value defines")
+    errors.extend(check(reservations, uses))
+    if errors:
+        raise ValueError("\n".join(errors))
+    return before + sep + LINE.sub(line, body) + end + after
+
+
+def tab_data(header):
+    body = header.partition("g_names[] = {")[2].partition("};")[0]
+    records = []
+    for match in LINE.finditer(body):
+        addr = int(match[1], 16)
+        if any(lo <= addr < hi for lo, hi in (TARGET_ZONES["bss"], (0xE804EC0, 0xE808000))):
+            records.append(match.groups())
+    return sorted(records), sorted(DEFINE.findall(header))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("old_patches", type=Path)
+    parser.add_argument("sites", type=Path)
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--emit", action="store_true")
+    output.add_argument("--verify", type=Path)
+    args = parser.parse_args()
+    source = sys.stdin.read() if args.old_patches == Path("-") else args.old_patches.read_text(encoding="utf-8")
+    header = relocate(source, args.sites)
+    if args.verify and tab_data(header) != tab_data(args.verify.read_text(encoding="utf-8")):
+        raise SystemExit(f"{args.verify}: tab records or row defines do not match the relocation")
+    if args.emit:
+        sys.stdout.buffer.write(header.encode("utf-8"))
+    else:
+        print("01.003.001 tab data: 57 lines, 446 source pointers checked, 20 visible rows, 72 labels, 65 defines.")

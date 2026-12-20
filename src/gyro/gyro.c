@@ -1,21 +1,13 @@
-/* VI-Patch gyro aim v5 (GYRO-AIM.md). Runs in the game: called from the cave right after scePadReadState
- * in CPad::Update, pad 0 only, with the raw ScePadData buffer. Freestanding, no libc.
- *
- * v6: the camera keeps its heading (radians, grows to the left) at +0x2E70 (console-found 2026-12-01: a write there
- * turns the view by exactly that much and stays); the +0x2E0 front is rebuilt each frame (v5 wrote it: no effect).
- * Pitch = the float right after the heading. First person: heading +0x2CA0 (other camera class).
- * v5 = direct camera turn, the method of Gyro4All's RAGE module (gfgerard/Gyro4All, MIT; RDR2 turns the active camera's
- * stored front): GTA VI's gameplay director (global RVA 0xADB8A30) -> active camera (+0x230) -> stored front, a unit
- * world vector at camera +0x2E0 that the camera keeps between frames. Each frame the gyro's angle (rad/s x dt x
- * sensitivity) rotates that vector: yaw about the world up axis, pitch in the vertical plane. No right stick, so no
- * stick curve / acceleration / dead zone in the way: the camera moves exactly with the controller.
- * Yaw in player space (rotation about gravity), soft smoothing of small moves only.
+/* Gyro aim for PPSA38500 01.003.001. Called in CPad::Update after scePadReadState for pad 0.
+ * Direct camera rotation follows the method of Gyro4All's RAGE module (gfgerard/Gyro4All, MIT).
+ * Yaw is in player space (rotation about gravity), with soft smoothing of small moves.
+ * The heading and pitch fields below were measured on 01.002.001. Live checks on 01.003.001 are pending.
  *
  * ScePadData: +0 u32 buttons (L2 0x100), +4 lx ly rx ry (u8), +0x1C accel xyz (g), +0x28 gyro xyz (rad/s), +0x50 time (us).
  */
-typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
+typedef unsigned char u8; typedef unsigned int u32; typedef unsigned long long u64;
 
-struct S {                      /* bss 0xE7C6B00 */
+struct S {                      /* GSTATE, 0xE800900 */
     u32 mask;                   /* +00 remote: 1 OR buttons, 2 sticks, 8 gyro (constant), 0x10 gyro pulse (fgn frames) */
     u32 btn;                    /* +04 */
     u8  stick[4];               /* +08 */
@@ -37,21 +29,23 @@ struct S {                      /* bss 0xE7C6B00 */
     float grav[3];              /* +A0 filtered gravity */
     u64 cam;                    /* +B0 camera turned last */
     float roll;                 /* +B8 roll mix for local mode */
-    u32 tpoff, fpoff;           /* +BC +C0 1 = no gyro in third / first person (VI-PATCH rows) */
+    u32 tpoff, fpoff;           /* +BC +C0 1 = no gyro in third / first person */
     float hv, pv;               /* +C4 +C8 heading / pitch read from the frame (debug) */
 };
 
-extern u64 GPDIR __attribute__((visibility("hidden")));
+/* gy_tick exchanges these fields with the camera code. */
+_Static_assert(__builtin_offsetof(struct S, mode) == 0x20 && __builtin_offsetof(struct S, smooth) == 0x30 &&
+               __builtin_offsetof(struct S, frames) == 0x34 && __builtin_offsetof(struct S, applied) == 0x38 &&
+               __builtin_offsetof(struct S, local) == 0x4C && __builtin_offsetof(struct S, tpoff) == 0xBC &&
+               __builtin_offsetof(struct S, fpoff) == 0xC0 && sizeof(struct S) <= 0x100, "gyro state layout");
+extern u64 GPDIR __attribute__((visibility("hidden")));           /* gameplay director */
 extern const u8 VT_TP[] __attribute__((visibility("hidden")));     /* third-person camera vtable: heading +0x2E70 */
-extern const u8 VT_FP[] __attribute__((visibility("hidden")));     /* first-person camera vtable: heading +0x2CA0 */        /* gameplay director pointer (global) */
+extern const u8 VT_FP[] __attribute__((visibility("hidden")));     /* first-person camera vtable: heading +0x2CA0 */
 
-static const float KGUARD[1] = { 1234.5f };          /* lives in bss with the other constants: 0 = cleared by the game */
+static const u32 KGUARD[1] = { 0x449A5000u };        /* first word in the constants block */
 static float fabsf_(float x) { return x < 0 ? -x : x; }
 static float sqrtf_(float x) { return __builtin_sqrtf(x); }
 static float dzone(float w, float dz) { float a = fabsf_(w); return a <= dz ? 0.0f : (w > 0 ? a - dz : dz - a); }
-/* small angle (radians, |a| < ~0.3 per frame): sin / cos */
-static float sin_(float a) { float a2 = a * a; return a * (1.0f - a2 * (1.0f / 6.0f) * (1.0f - a2 * 0.05f)); }
-static float cos_(float a) { float a2 = a * a; return 1.0f - a2 * 0.5f * (1.0f - a2 * (1.0f / 12.0f)); }
 __attribute__((section(".text2"), noinline)) static float atan2_(float y, float x) {        /* radians, ~1e-4 error */
     float ax = fabsf_(x), ay = fabsf_(y);
     if (ax == 0.0f && ay == 0.0f) return 0.0f;

@@ -1,13 +1,13 @@
-/* radiocustom: adds a "Custom" (VI-Patch Radio) entry to GTA VI's radio wheel, or undoes it.
+/* radiocustom: adds a "Custom" radio entry to GTA VI's radio wheel, or undoes it.
  * Mode from /data/leonida-ee/radio/custom.txt: "add" or "undo". Log: /data/leonida-ee/radio/custom.log.
- * Recipe: RADIO.md "Radio wheel round 3". Radio object = [eboot + 0xDCEC6C0]: list of station pointers at +0x40,
+ * Recipe: RADIO.md "Radio wheel round 3". Radio object = [eboot + RADIO_OBJECT]: list of station pointers at +0x40,
  * count +0x840, wheel count +0x964 (the first N list entries are the wheel), current station +0xF68,
  * "list changed" +0x978.
  * add (T3): a copy of one idle wheel station reset to the constructor's fresh playback state (own empty stream
  * list: no objects shared with the template; T2 shared them and crashed), only the name hash changed, goes into
- * the free eboot bss page 0xE7C6000 (station 0x670 at +0, asset copy at +0x700), then:
+ * the BSS reservation RADIO_CLONE (station 0x670 at +0, asset copy at +0x700), then:
  * list[count] = list[wheel]; count + 1; list[wheel] = clone; wheel + 1; changed = 1. Originals go to custom.bak.
- * Single thread; game memory only through kernel_proc_copyin / copyout. GTA VI PPSA38500 01.002.001. */
+ * The 01.003.001 station data is provisional. The 01.002.001 optional helpers are not ported. */
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,14 +19,14 @@
 #include <sys/types.h>
 #include <sys/user.h>
 #include <ps5/kernel.h>
+#include "../game_data.h"
 
 #define DIR_     "/data/leonida-ee/radio"
 #define TITLE    "PPSA38500"
-#define OBJ_RVA  0xDCEC6C0u
-#define PAGE_RVA 0xE7C6000u      /* free bss page: clone station at +0, asset copy at +0x700 */
 #define ST_SIZE  0x670u
-#define AS_OFF   0x700u
-#define AS_MAX   0x400u
+#define AS_OFF   RADIO_ASSET_OFF
+#define AS_MAX   RADIO_ASSET_SIZE
+_Static_assert(ST_SIZE <= AS_OFF && AS_OFF + AS_MAX == 0xB00, "station and asset reservation");
 #define O_LIST   0x40u
 #define O_COUNT  0x840u
 #define O_WHEEL  0x964u
@@ -104,10 +104,10 @@ static void watch(uint64_t obj, uint64_t clone, int secs) {
 }
 
 static int do_add(uint64_t base) {
-    uint64_t obj = rq(base + OBJ_RVA);
+    uint64_t obj = rq(base + RADIO_OBJECT);
     if (!obj) { lg("radio object pointer is 0 (radio not set up yet?)"); return -1; }
     uint32_t count = rdw(obj + O_COUNT), wheel = rdw(obj + O_WHEEL);
-    uint64_t cur = rq(obj + O_CUR), clone = base + PAGE_RVA;
+    uint64_t cur = rq(obj + O_CUR), clone = base + RADIO_CLONE;
     lg("obj %llx count %u wheel %u current %llx clone VA %llx", (unsigned long long)obj, count, wheel,
        (unsigned long long)cur, (unsigned long long)clone);
     if (count < 141 || count > 255 || (wheel != 22 && wheel != 23)) { lg("unexpected count/wheel (expected 141..255 / 22 or 23): nothing written"); return -1; }
@@ -132,6 +132,7 @@ static int do_add(uint64_t base) {
     uint32_t alen = AS_MAX;      /* asset records are packed: the next record starts with 10 xx a0 aa aa */
     for (uint32_t k = 12; k + 5 <= AS_MAX; k++)
         if (as[k] == 0x10 && as[k + 2] == 0xa0 && as[k + 3] == 0xaa && as[k + 4] == 0xaa) { alen = k; break; }
+    if (alen < 0x48) { lg("template asset too short (%u bytes): nothing written", alen); return -1; }
     uint32_t oldhash; memcpy(&oldhash, as + 8, 4);
     lg("template list[%u] %llx, asset %llx (%u bytes, name hash %08x)", ti, (unsigned long long)tpl,
        (unsigned long long)asset, alen, oldhash);
@@ -139,9 +140,8 @@ static int do_add(uint64_t base) {
     uint64_t c0 = clone, c18 = clone + 0x20, c198 = clone + 0x1A0, c270 = clone + 0x278, ca = clone + AS_OFF;
     memcpy(st, &c0, 8); memcpy(st + 0x18, &c18, 8); memcpy(st + 0x198, &c198, 8); memcpy(st + 0x270, &c270, 8);
     memcpy(st + ST_ASSET, &ca, 8);
-    /* T3: give the clone its OWN fresh playback state (constructor 0x44CE060 values). T2 crashed because the copied
-       inline stream array (+0x20, count +0x14) pointed at the template's stream objects: two stations drove the same
-       objects (abort int 0x41 at 0x3A4E36 from the stream update at 0x6DBF49). [seen] */
+    /* The clone needs fresh playback state. Sharing the template's stream objects
+       in the array at +0x20 caused a crash on 01.002.001. */
     {
         uint32_t z32 = 0, ten = 0xa; uint64_t z64 = 0, m1 = ~0ull, x7f = 0x7f, c178 = 0x3e800000000ull, ff = 0xffffffffull, c3a8 = 0xbff0000000000000ull;
         memcpy(st + 0x14, &z32, 4); memset(st + 0x20, 0, 0x100);                   /* stream array: empty, cap 0x20 kept */
@@ -152,15 +152,10 @@ static int do_add(uint64_t base) {
         memset(st + 0x3ef, 0, 0x612 - 0x3ef);
     }
     uint32_t h = joaat("VIP_RADIO_CUSTOM"); memcpy(as + 8, &h, 4);
-    /* T4: no tracks. Asset +0x3C = track count, 12-byte entries {id, -1, 0} from +0x40, then a second list (u32 count +
-       8-byte entries): with 0 tracks it starts at +0x40. Init (0x3974B7E) and update (0x6DCDB8) skip a 0 count; the
-       picker (0x6D198A..0x6D19BB) reads [+0x40] = 0 -> [+0x44] = 0 -> skips. [seen] */
-    if (alen > 0x48) { uint32_t z = 0; memcpy(as + 0x3c, &z, 4); memset(as + 0x40, 0, alen - 0x40); }
-    /* T5: T4 still played: the 2nd music source is the ref block +0x14..+0x28 (6 refs, 0xFFFFFFFF end at +0x2C) with its
-       count at +0x38 (stations 14/17/21/22 run with +0x38 = 0) [seen dump t4]. Count 0 -> no ref-built streams [guess]. */
-    { uint32_t z = 0; memcpy(as + 0x38, &z, 4); }
-    static uint8_t zero[0x1000 - AS_OFF];
-    if (wr(clone + AS_OFF, zero, sizeof zero) || wr(clone + AS_OFF, as, alen) || wr(clone, st, ST_SIZE)) {
+    /* Clear the reference count at +0x38, track count at +0x3C and both track lists
+       at +0x40. The next 0x500 bytes after the asset belong to other features. */
+    memset(as + 0x38, 0, sizeof as - 0x38);
+    if (wr(clone + AS_OFF, as, sizeof as) || wr(clone, st, ST_SIZE)) {
         lg("clone write to bss failed"); return -1;
     }
     lg("clone written: station %llx, asset %llx, name hash %08x (joaat vip_radio_custom)", (unsigned long long)clone,
@@ -189,7 +184,7 @@ static int do_undo(uint64_t base) {
     size_t nb = f ? fread(&b, 1, sizeof b, f) : 0;     /* older builds wrote 48 bytes (no template fields): accepted */
     if (!f || nb < 48 || b.magic != 0x56524143u) { if (f) fclose(f); lg("no valid custom.bak (%zu bytes): nothing to undo", nb); return -1; }
     fclose(f);
-    uint64_t obj = rq(base + OBJ_RVA);
+    uint64_t obj = rq(base + RADIO_OBJECT);
     if (obj != b.obj) {
         lg("radio object changed (%llx, backup %llx): game restarted, nothing to undo", (unsigned long long)obj, (unsigned long long)b.obj);
         remove(DIR_ "/custom.bak"); return 0;
@@ -213,14 +208,14 @@ static int load_bak(struct bak *b) {
 /* dump: clone page (station + asset copy), the template asset and, per wheel slot, the list pointer + asset pointer +
    the first 0x78 asset bytes -> custom_dump.bin. Compare per-station fields to find the wheel label field. */
 static int do_dump(uint64_t base) {
-    struct bak b; uint64_t obj = rq(base + OBJ_RVA); static uint8_t buf[0x1000]; static uint64_t list[64];
+    struct bak b; uint64_t obj = rq(base + RADIO_OBJECT); static uint8_t buf[0x1000]; static uint64_t list[64];
     if (!obj) { lg("dump: no radio object"); return -1; }
     uint32_t wheel = rdw(obj + O_WHEEL), n = 0;
     if (wheel > 64) wheel = 64;
     rd(obj + O_LIST, list, 8 * wheel);
     FILE *f = fopen(DIR_ "/custom_dump.bin", "wb");
     if (!f) return -1;
-    uint64_t clone = base + PAGE_RVA;
+    uint64_t clone = base + RADIO_CLONE;
     memset(buf, 0, sizeof buf); rd(clone, buf, 0x1000); fwrite(buf, 1, 0x1000, f);            /* 0x0000 */
     memset(buf, 0, 0x400); if (!load_bak(&b) && b.tpl_asset) rd(b.tpl_asset, buf, 0x400);
     fwrite(buf, 1, 0x400, f);                                                                    /* 0x1000 */
@@ -239,7 +234,7 @@ static int do_dump(uint64_t base) {
 /* label OFF IDX: copy the u32 at asset+OFF of wheel station IDX into the clone's asset copy. If the wheel then shows
    station IDX's name for Custom, OFF is the label field. The old value is logged. */
 static int do_label(uint64_t base, uint32_t off, uint32_t idx) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA;
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE;
     if (!obj || off >= 0x3c || (off & 3) || idx > 40) { lg("label: bad args (hex offset < 0x3c, multiple of 4; wheel index)"); return -1; }
     uint64_t src = rq(obj + O_LIST + 8ull * idx), sa = src ? rq(src + ST_ASSET) : 0;
     uint32_t v = 0, old = rdw(clone + AS_OFF + off), one = 1;
@@ -252,9 +247,9 @@ static int do_label(uint64_t base, uint32_t off, uint32_t idx) {
     return r;
 }
 /* ---- Custom = Radio Off + our player (2026-12-01, RADIO.md "Custom = Radio Off + our player") ----
- * The current station F68 comes from the player's vehicle radio emitter (getter 0x2C83F0): hash map at obj+0xFA8
- * (bucket count) / obj+0xFB0 (buckets of 0x110: 16 control bytes + 16 {key, emitter}), key = [[[0xDCDBCB0]+0x20]+0x60].
- * Emitter: +0x1C0 station, +0x1D0 next station, +0x200 on/off request (1 on, 2 off; the radio update at 0xE4339E
+ * The current station F68 comes from the player's vehicle radio emitter (getter 0x2EDAE0): hash map at obj+0xFA8
+ * (bucket count) / obj+0xFB0 (buckets of 0x110: 16 control bytes + 16 {key, emitter}), key = [[[RADIO_PED]+0x20]+0x60].
+ * Emitter: +0x1C0 station, +0x1D0 next station, +0x200 on/off request (1 on, 2 off; the radio update at 0x1184D4C
  * copies it to +0x3D7), +0x3D7 radio on. "emit" logs these (read only). "auto" asks the game to switch the radio off
  * when the emitter tunes to Custom (one word written by a cave on the game thread: offcave.asm) and sends resume /
  * pause to vi-radio (UDP 127.0.0.1:9112). */
@@ -262,20 +257,19 @@ static int do_label(uint64_t base, uint32_t off, uint32_t idx) {
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include "offcave.h"
-#define G_VEH    0xDCDBCB0u
 #define O_MAPN   0xFA8u
 #define O_MAPB   0xFB0u
 #define E_ST     0x1C0u
 #define E_NEXT   0x1D0u
 #define E_REQ    0x200u
 #define E_ON     0x3D7u
-#define SITE     0x840F896u
-#define CAVE     0x8F6B700u
-#define REQP     0xE7C6F00u
-#define REQV     0xE7C6F08u
-#define DONE_    0xE7C6F0Cu
-#define CNT_     0xE7C6F10u
-static const uint8_t SITE_ORIG[7] = { 0x48, 0x8b, 0x3d, 0xb3, 0x54, 0xc5, 0x05 };
+#define SITE     0x8386FF6u
+#define CAVE     0x8ECB700u
+#define REQP     0xE6E2F00u
+#define REQV     0xE6E2F08u
+#define DONE_    0xE6E2F0Cu
+#define CNT_     0xE6E2F10u
+static const uint8_t SITE_ORIG[7] = { 0x48, 0x8b, 0x3d, 0xd3, 0xa3, 0xbf, 0x05 };
 static uint64_t g_dmap, g_cr3;
 static uint64_t proc_cr3(pid_t pid) {
     intptr_t proc = kernel_get_proc(pid); if (!proc || !KERNEL_OFFSET_VMSPACE_VM_PMAP) return 0;
@@ -311,7 +305,7 @@ static int hexb(const char *h, uint8_t *o, int max) {
     int n = 0; for (; h[0] && h[1] && n < max; h += 2) { unsigned v; sscanf(h, "%2x", &v); o[n++] = (uint8_t)v; } return n;
 }
 static uint64_t find_emitter(uint64_t base, uint64_t obj) {
-    uint64_t g = rq(base + G_VEH), v = g ? rq(g + 0x20) : 0, key = v ? rq(v + 0x60) : 0;
+    uint64_t g = rq(base + RADIO_PED), v = g ? rq(g + 0x20) : 0, key = v ? rq(v + 0x60) : 0;
     uint32_t n = rdw(obj + O_MAPN); uint64_t tb = rq(obj + O_MAPB);
     if (!n || !tb || (n & (n - 1)) || n > 4096) return 0;
     uint32_t h = (uint32_t)key, mask = n - 1, b = (h >> 7) & mask; uint8_t want = h & 0x7f;
@@ -344,7 +338,7 @@ static void emit_log(int t, uint64_t obj, uint64_t em, uint64_t clone) {
        (unsigned long long)nx, rq_, on, rdw(obj + 0x970));
 }
 static int do_emit(uint64_t base, int secs) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; if (!obj) { lg("no radio object"); return -1; }
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE; if (!obj) { lg("no radio object"); return -1; }
     for (int t = 0; t < secs * 2; t++) { emit_log(t / 2, obj, find_emitter(base, obj), clone); usleep(500000); }
     return 0;
 }
@@ -369,7 +363,7 @@ static uint64_t scan_emitters(uint64_t obj, uint64_t want, int dump) {
 }
 static void unsite(uint64_t base) { prw(base + SITE, (void *)SITE_ORIG, 7, 1); lg("site restored"); }
 static int do_auto(uint64_t base, int secs) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; if (!obj) { lg("no radio object"); return -1; }
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE; if (!obj) { lg("no radio object"); return -1; }
     if (!(g_cr3 = proc_cr3(g_pid))) { lg("no page table"); return -1; }
     uint8_t site[7], cave[sizeof OFF_CAVE / 2], cur[sizeof cave]; int cn = hexb(OFF_CAVE, cave, sizeof cave);
     if (prw(base + SITE, site, 7, 0) || memcmp(site, SITE_ORIG, 7)) { lg("site 0x%x not original (%02x %02x): another tool uses it, stop", SITE, site[0], site[1]); return -1; }
@@ -383,7 +377,7 @@ static int do_auto(uint64_t base, int secs) {
     usleep(500000); uint32_t cnt = 0; prw(base + CNT_, &cnt, 4, 0);
     lg("auto: cave in, %u frames in 0.5 s", cnt);
     if (!cnt) { lg("cave not running (paused / menu?)"); unsite(base); return -1; }
-    { uint64_t g = rq(base + G_VEH), v = g ? rq(g + 0x20) : 0;
+    { uint64_t g = rq(base + RADIO_PED), v = g ? rq(g + 0x20) : 0;
       lg("lookup key used before: %llx (g %llx veh %llx)", (unsigned long long)(v ? rq(v + 0x60) : 0), (unsigned long long)g, (unsigned long long)v); }
     scan_emitters(obj, 0, 1);
     int active = 0, t = 0, dumped = 0; uint64_t act_em = 0;
@@ -439,7 +433,7 @@ static int wait_f68(uint64_t obj, uint64_t clone, int want_custom, int secs) {
     return 0;
 }
 static int do_find(uint64_t base) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; if (!obj) { lg("no radio object"); return -1; }
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE; if (!obj) { lg("no radio object"); return -1; }
     lg("find: clone %llx; waiting up to 120 s for Custom to be selected (F68 == clone)", (unsigned long long)clone);
     note("Custom find: select Custom in the wheel");
     if (!wait_f68(obj, clone, 1, 120)) { lg("Custom was not selected: stop"); return -1; }
@@ -500,7 +494,7 @@ static int do_find(uint64_t base) {
 /* ---- mem (read only): "mem <secs> <hex addr> ..." (up to 6): every second logs F68 and 0x80 bytes at each address
  * when they changed (first sample always), to compare Custom / Radio Off / a station. */
 static int do_mem(uint64_t base, const char *line) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA, ad[6]; unsigned secs = 60; int na = 0;
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE, ad[6]; unsigned secs = 60; int na = 0;
     char w[7][24]; int n = sscanf(line, "%*s %u %23s %23s %23s %23s %23s %23s", &secs, w[0], w[1], w[2], w[3], w[4], w[5]);
     for (int i = 0; i + 1 < n && na < 6; i++) ad[na++] = strtoull(w[i], NULL, 16);
     if (!na || !obj) { lg("mem: need addresses / radio object"); return -1; }
@@ -524,27 +518,29 @@ static int do_mem(uint64_t base, const char *line) {
     return 0;
 }
 
-/* ---- silent (auto v3): skip the per-station update (0x6D8E80) for the Custom clone (skipcave.asm, site 0x669FC2A),
+/* ---- silent (auto v3): skip the per-station update (0x545860) for the Custom clone (skipcave.asm, site 0x65B7F6A),
  * so Custom builds / feeds no streams; vi-radio resumes while F68 == Custom and pauses otherwise. */
 #include "skipcave.h"
-#define S_SITE  0x669FC2Au
-#define S_CAVE  0x8F6B780u
-#define S_ON    0xE7C6F20u
-#define S_HITS  0xE7C6F24u
-static const uint8_t S_ORIG[8] = { 0x4c, 0x89, 0xff, 0xe8, 0x4e, 0x92, 0x03, 0xfa };
+#define S_SITE  0x65B7F6Au
+#define S_CAVE  0x8ECB780u
+#define S_ON    0xE6E2F20u
+#define S_HITS  0xE6E2F24u
+static const uint8_t S_ORIG[8] = { 0x4c, 0x89, 0xff, 0xe8, 0xee, 0xd8, 0xf8, 0xf9 };
 static int do_silent(uint64_t base, int secs) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; if (!obj) { lg("no radio object"); return -1; }
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE; if (!obj) { lg("no radio object"); return -1; }
     if (!(g_cr3 = proc_cr3(g_pid))) { lg("no page table"); return -1; }
     uint8_t site[8], cave[sizeof SKIP_CAVE / 2], cur[sizeof cave]; int cn = hexb(SKIP_CAVE, cave, sizeof cave);
     if (prw(base + S_SITE, site, 8, 0)) { lg("site read failed"); return -1; }
-    int ours = site[0] == 0xe9;
+    int32_t rel = (int32_t)(S_CAVE - (S_SITE + 5));
+    uint8_t j[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
+    memcpy(j + 1, &rel, 4);
+    int ours = !memcmp(site, j, sizeof j);
     if (!ours && memcmp(site, S_ORIG, 8)) { lg("site 0x%x not original (%02x %02x): stop", S_SITE, site[0], site[1]); return -1; }
     if (prw(base + S_CAVE, cur, cn, 0)) { lg("cave read failed"); return -1; }
     for (int i = 0; i < cn; i++) if (cur[i] && cur[i] != cave[i]) { lg("cave 0x%x not free (byte %d = %02x), stop", S_CAVE, i, cur[i]); return -1; }
     uint32_t z[2] = { 0, 0 }; if (prw(base + S_ON, z, 8, 1)) { lg("bss words not writable, stop"); return -1; }
     prw(base + S_CAVE, cave, cn, 1);
-    if (!ours) { int32_t rel = (int32_t)(S_CAVE - (S_SITE + 5)); uint8_t j[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
-                 memcpy(j + 1, &rel, 4); prw(base + S_SITE, j, 8, 1); }
+    if (!ours) prw(base + S_SITE, j, sizeof j, 1);
     uint32_t on = 1; prw(base + S_ON, &on, 4, 1);
     lg("silent: cave in (site %s), Custom update skipped while ON", ours ? "already ours" : "patched");
     note("Custom: pick Custom for your music");
@@ -565,7 +561,7 @@ static int do_silent(uint64_t base, int secs) {
  * hash changes, so the label key comes from it. "label2 VIP_TAB" (names hook text "LEONIDA") proves whether the wheel
  * label goes through the names hook; "label2 VIP_RADIO_CUSTOM" = "Custom"; "label2 tpl" = the template's hash back. */
 static int do_label2(uint64_t base, const char *line) {
-    uint64_t obj = rq(base + OBJ_RVA), clone = base + PAGE_RVA; char arg[64] = ""; uint32_t h, old, one = 1;
+    uint64_t obj = rq(base + RADIO_OBJECT), clone = base + RADIO_CLONE; char arg[64] = ""; uint32_t h, old, one = 1;
     if (!obj || sscanf(line, "%*s %63s", arg) != 1) { lg("label2: need a key name, a hex hash or tpl"); return -1; }
     if (!strcmp(arg, "tpl")) h = 0xf2082835u;
     else if (!strncmp(arg, "0x", 2)) h = (uint32_t)strtoul(arg, NULL, 16);
@@ -653,7 +649,7 @@ static int do_dumpx(uint64_t base, const char *line) {
     for (uint64_t o = 0; o < len; o += 0x1000) { uint64_t n = len - o < 0x1000 ? len - o : 0x1000; if (rd(a + o, b + o, n)) bad += n; }
     FILE *f = fopen(DIR_ "/dumpx.bin", "wb"); if (f) { fwrite(b, 1, len, f); fclose(f); } free(b);
     lg("dumpx %llx len %llx -> dumpx.bin (%llu bytes unreadable, zero)", (unsigned long long)a, (unsigned long long)len, (unsigned long long)bad);
-    uint64_t obj = rq(base + OBJ_RVA); uint32_t cnt = obj ? rdw(obj + O_COUNT) : 0, wh = obj ? rdw(obj + O_WHEEL) : 0;
+    uint64_t obj = rq(base + RADIO_OBJECT); uint32_t cnt = obj ? rdw(obj + O_COUNT) : 0, wh = obj ? rdw(obj + O_WHEEL) : 0;
     if (cnt > 256) cnt = 256;
     for (uint32_t i = 0; i < cnt; i++) {
         uint64_t st = rq(obj + O_LIST + 8ull * i), as = st ? rq(st + ST_ASSET) : 0;

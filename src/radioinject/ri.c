@@ -1,10 +1,10 @@
-/* VI-Patch radio inject (RADIO-INJECT.md): our songs played by the game's own wave player.
+/* Leonida Enhanced radio (RADIO-INJECT.md): our songs played by the game's own wave player.
  * v2 (stations per folder + live label): besides RS.target, every sound id set in the bitmap RIBM gets the ring.
- * Installed as slot 0 of the game's wave player vtable (RVA 0xA395598, original GenerateFrame 0x6049F0).
+ * Installed as slot 0 of the game's wave player vtable (RVA 0xA2F1688, original GenerateFrame 0x5CC5E0).
  *   1. run the game's GenerateFrame (it decodes 256 samples per channel into the mixer buffers)
  *   2. if this wave player belongs to the target station (word +0x34 == RS.target), overwrite its channel buffers
  *      with 256 frames of our music from the ring (filled by vi-radio.elf through game memory writes)
- * One 256-frame block per mixer tick (game clock [[0xE7BB860] + 0x1548]); for RS.target only ONE wave player gets it.
+ * One 256-frame block per mixer tick (game clock [[0xE6D7F80] + 0x1548]); for RS.target only ONE wave player gets it.
  * At every song change of its own (every 3 to 5 minutes) the hidden station runs its old and new song's players side
  * by side for about 1.1 s, both at full voice gain: with the block in both, our music played twice (+4 to +8 dB for a
  * second, console 2026-12-07). The player that has the music keeps it (RIOW) and the new one gets silence, never the
@@ -22,7 +22,7 @@ typedef short s16;
 #define RING_BYTES (BLK + NFR * 4u)
 #define MAGIC 0x44415249u           /* "IRAD": the payload wrote the state */
 
-struct RS {                         /* bss 0xE7C6E00 (RVA), 0x50 bytes */
+struct RS {                         /* bss 0xE6E2E00 (RVA), 0x50 bytes */
     u64 mallocfn;                   /* +0x00 payload: game's malloc */
     u64 ring;                       /* +0x08 cave: block (BLK) + NFR frames (int16 stereo) */
     u32 wpos;                       /* +0x10 player: frames written */
@@ -41,8 +41,8 @@ struct RS {                         /* bss 0xE7C6E00 (RVA), 0x50 bytes */
 };
 
 extern struct RS RIST __attribute__((visibility("hidden")));
-extern u64 AUDG __attribute__((visibility("hidden")));     /* [0xE7BB860] audio globals, +0x1548 = mixer tick */
-extern u64 OUTG __attribute__((visibility("hidden")));     /* [0xDD42B98] +0x28 = mixer channel buffers */
+extern u64 AUDG __attribute__((visibility("hidden")));     /* [0xE6D7F80] audio globals, +0x1548 = mixer tick */
+extern u64 OUTG __attribute__((visibility("hidden")));     /* [0xDC5F198] +0x28 = mixer channel buffers */
 extern u8 GENF(void *wp) __attribute__((visibility("hidden")));
 extern const volatile u8 RIBM[] __attribute__((visibility("hidden")));   /* own 0xE802C00: 1024-bit map of extra station sound ids (payload) */
 struct RO {                         /* own 0xE802C80 (zero at game start): which wave player of RS.target has the music */
@@ -71,8 +71,9 @@ u8 ri_gen(u8 *wp) {
         return r;
     }
     if (!r) return r;
-    u32 id = *(const u16 *)(wp + 0x34);                     /* target, or any station the payload marked: folder stations, */
-    if (id != (u16)s->target && !(id < 1024 && (RIBM[id >> 3] >> (id & 7) & 1))) return r;   /* the live label hop */
+    u32 id = *(const u16 *)(wp + 0x34);
+    if (id == 0xFFFFu) return r;                          /* unassigned sound and idle Custom share this sentinel */
+    if (id != (u16)s->target && !(id < 1024 && (RIBM[id >> 3] >> (id & 7) & 1))) return r;   /* target or label hop */
     u64 g = AUDG, o = OUTG;
     if (!g || !o) return r;
     u64 ob = *(const u64 *)(o + 0x28);
