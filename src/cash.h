@@ -21,13 +21,14 @@
 #define CA_GOT     0xA346878u            /* GOT slot of scePadReadState (gta6re/atlas/imports.csv) */
 #define CA_HQ      0xE7C5C00u            /* caves:ignore: hq-cash-control's state block, only read (magic "CASH") */
 #define CA_HQ_MAGIC 0x48534143u
-/* Script heap moved. The 01.002.001 VM layout, text objects and external mod state are unverified. */
+/* Script heap moved. The 01.002.001 VM instance layout and external mod state are unverified. */
 #define CA_HEAP_PTR 0xE6E1AD0u           /* caves:ignore: the game's u64 script heap pointer, below the bss tail */
 #define CA_HEAP_SZ  0xE6E1B08u           /* caves:ignore: its size (default 0xD00000) */
 #define CA_MOD_VA   0x080414000000ull    /* the UI bytecode module where it usually is */
 #define CA_MOD_SIZE 0x460000ull
-/* 01.003.001 module, read on the console 2026-12-21: both classes and the meta block moved; the controller's second
-   word changed (0x859 to 0x857 in its top half), the step widget's did not. */
+/* 01.003.001 module, read on the console 2026-12-21: both classes and the meta block moved. The top half of a
+   class's second word is its index in the module's type table (0x88-byte records), so the controller's went from
+   0x859 to 0x857 when two earlier types were removed; it says nothing about the controller's own fields. */
 #define CA_MOD_META 0x45C300ull          /* class header +0x28 points here in the module */
 #define CA_OFF_CTRL 0x335E48ull          /* ATM controller class */
 #define CA_OFF_STEP 0x3179C8ull          /* its step widget class */
