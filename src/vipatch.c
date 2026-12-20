@@ -2908,6 +2908,39 @@ static void ri_watch_leave(void) {
     }
     g_lw_prev = cur; g_lw_prev_veh = veh; g_lw_prev_open = open;
 }
+/* Stall log, every 250 ms (issue #12: "the next song does not start, sometimes R2 / L2 help, sometimes only another
+   station"). In a vehicle with the radio on and tuned to Custom, the cave's counters say which side stopped: no
+   Custom player call at all (hits still) = the game renders no Custom audio, which no skip can change; calls that
+   find the ring dry (under rising, frames still) = the player sends nothing. A stall counts from 1 s; its end gives
+   the length. The pause menu (time flags +1) is no stall. First 20 per game, then at most one a minute. Read only. */
+static struct { int on, kind; int64_t t, logged; uint32_t hits, under, frames, n; } g_sw;   /* per game */
+static void ri_watch_stall(void) {
+    uint64_t ro = 0, cur = 0, veh = 0, em = 0; uint8_t on = 0, tf[2] = {0}; uint32_t c[7] = {0}, pos[2] = {0};
+    if (!g_ri_st || rc_rd(g_base + RADIO_OBJECT, &ro, 8) || !ro || rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0x1008, &on, 1) ||
+        rc_rd(ro + 0xF98, &veh, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) ||
+        phys_rw(g_base + RADIO_STATE + 0x30, c, sizeof c, 0) || phys_rw(g_base + RADIO_STATE + 0x10, pos, sizeof pos, 0)) return;
+    int64_t now = now_ms();
+    int tuned = veh && cur == g_ri_st && on == 1 && !tf[1];   /* in a vehicle: on foot the car is not heard */
+    int kind = c[1] == g_sw.hits ? 1 : c[6] == g_sw.frames && c[2] != g_sw.under ? 2 : 0;   /* 1 game, 2 player, 0 playing */
+    g_sw.hits = c[1]; g_sw.under = c[2]; g_sw.frames = c[6];
+    if (!tuned || !kind) {
+        if (g_sw.on && (g_sw.n <= 20 || now - g_sw.logged > 60000)) {
+            g_sw.logged = now;
+            lg("Radio inject: Custom audio back after %lld ms (%s)", (long long)(now - g_sw.t), tuned ? "playing again" : "radio off or tuned away");
+        }
+        g_sw.on = 0; g_sw.t = 0; g_sw.kind = 0;
+        return;
+    }
+    if (!g_sw.t || kind != g_sw.kind) { g_sw.t = now; g_sw.kind = kind; }
+    if (g_sw.on || now - g_sw.t < 1000) return;
+    g_sw.on = 1; g_sw.n++;
+    if (g_sw.n <= 20 || now - g_sw.logged > 60000) {
+        g_sw.logged = now;
+        lg("Radio inject: Custom silent for 1 s with the radio on it: %s (vehicle %llx, emitter %llx, queued %u frames, "
+           "calls %u hits %u under %u blocks %u, %u stalls this game)", kind == 1 ? "the game renders no Custom audio" :
+           "the player sends no music", (unsigned long long)veh, (unsigned long long)em, pos[0] - pos[1], c[0], c[1], c[2], c[6], g_sw.n);
+    }
+}
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
     if (!g_ri) ri_install();
@@ -2929,6 +2962,7 @@ static int ri_tick(void) {
     }
     ri_keep_playable();
     ri_watch_leave();
+    ri_watch_stall();
     {   static int64_t next;
         if (now_ms() >= next) {
             next = now_ms() + 60000;
@@ -3297,7 +3331,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
     g_ic_wait = 0; g_ic_retries = 0;
-    lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
+    lv_reset(); memset(&g_sw, 0, sizeof g_sw); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset();
     wf_reset();
