@@ -935,7 +935,7 @@ static int store_text_write(void) {
     lg("Offline Store notice: text %u bytes", (unsigned)n);
     return 0;
 }
-/* gSN's state for own_tick. The Store dot (gSN's only 1-byte line) may already be in place from the XML "No Store dot":
+/* gSN's state for own_tick. The Store dot (gSN's only 1-byte line) may already be in place from a PS Patch System XML:
    the rest still original then counts as S_ORIG (apply_group writes the same byte again), not S_MIXED. */
 static int sn_state(void) {
     int n = sizeof gSN / sizeof gSN[0], orig = 0, done = 0, dot_done = 0;

@@ -8,12 +8,10 @@
 import os
 import re
 import sys
-import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ZONES = {"text": (0x8F692DC, 0x8F6C000), "bss": (0xE7C54E8, 0xE7C8000), "own": (0xE800000, 0xE840000)}
 TARGET_ZONES = {"text": (0x8EC92CC, 0x8ECC000), "bss": (0xE6E1DA8, 0xE6E4000), "own": ZONES["own"]}
-XML_BASE = 0x400000                 # PS Patch System XML addresses are VAs with the eboot at 0x400000
 SKIP_DIRS = {"third_party"}
 SKIP_FILES = {"ri_icon.h"}          # texture data, no addresses
 
@@ -64,7 +62,7 @@ def src_files():
     for root, dirs, files in os.walk(HERE):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for fn in files:
-            if fn in SKIP_FILES or not fn.endswith((".c", ".h", ".asm", ".ld", ".xml")):
+            if fn in SKIP_FILES or not fn.endswith((".c", ".h", ".asm", ".ld")):
                 continue
             yield os.path.join(root, fn)
 
@@ -83,20 +81,6 @@ def uses_patches_h(path):
             a = int(a, 16)
             if zone_of(a):
                 out.append((a, int(ln), owner_of.get(arr), f"patches.h:{n}"))
-    return out
-
-
-def uses_xml(path):
-    out = []
-    lines = open(path, encoding="utf-8").read().splitlines()
-    for md in ET.parse(path).getroot().iter("Metadata"):
-        name = md.get("Name")
-        for ln in md.iter("Line"):
-            a = int(ln.get("Address"), 16) - XML_BASE
-            if zone_of(a):
-                v = ln.get("Value") or ""
-                n = next((i for i, l in enumerate(lines, 1) if ln.get("Address") in l and v[:16] in l), 0)
-                out.append((a, max(1, len(v) // 2), name, f"{os.path.basename(path)}:{n}"))
     return out
 
 
@@ -167,7 +151,7 @@ def compat(rows):
 
 
 def main():
-    # Old XML and unfinished groups still have their original reservations.
+    # Unfinished groups still have their original reservations.
     # Never infer compatibility with other mods from the old external rows.
     legacy, errs = load_map(os.path.join(HERE, "caves.map"))
     rows, target_errors = load_map(os.path.join(HERE, "port", "caves.map"), TARGET_ZONES)
@@ -178,8 +162,6 @@ def main():
         if b == "patches.h":
             uses += uses_patches_h(p)
             uses += [u for u in uses_generic(p)]
-        elif b.endswith(".xml"):
-            uses += uses_xml(p)
         else:
             uses += uses_generic(p)
     current = [u for u in uses if zone_of(u[0], TARGET_ZONES)]

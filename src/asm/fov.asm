@@ -1,6 +1,6 @@
 ; GTA VI PPSA38500 01.003.001. Third and first person FOV as percentages of tan(FOV / 2).
 ; The payload writes S_N and S_NFP. Zero and 100 both leave the game's value unchanged.
-; There are no XML presets or letterbox constants in this build.
+; There are no FOV presets or letterbox constants in this build.
 ; C1 and C2 filter on the global display aspect. R1 updates the render slot.
 ; P1 uses the aspect in xmm1. Only 16:9 within 2% and angles below 160 degrees qualify.
 ; GPL-3.0, filter and widening rule derived from Kemerd / VIctory-NVIDIA-RT.

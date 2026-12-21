@@ -1,42 +1,25 @@
 # Leonida 2.0.0 for GTA VI 01.003.001
 
-**In-game validation is pending.** This is work in progress for
-`PPSA38500` 01.003.001 only. Players on 01.002.001 stay on 1.2.0.
+This build is for `PPSA38500` 01.003.001 only. Players on 01.002.001 stay on 1.2.0.
 
 Both games have the same title ID. Before applying changes, Leonida compares
 three unmodified portions of the game code with the bytes in
 [`game_build.h`](../game_build.h). All three must match.
 
-## What is ready for testing
+## State
 
-[`PORTED`](../patches.h) lists 25 of 33 settings as test candidates. They cover
-frame rates, resolution, graphics, camera options, the profile option, intro
-logos, recording, vibration and closing the game. Only 60 FPS, 120 Hz, Close
-game fix and FOV default to on.
+[`PORTED`](../patches.h) lists every setting group this build applies. All
+of them were checked on the console with 01.003.001, except the PS5 Pro
+presets and PSSR auto exposure (no PS5 Pro to test on).
 
-Eight settings stay off even if an existing settings file enables them.
-The shared runtime memory setup still belongs to 01.002.001. Keep all
-features requiring it disabled.
+The settings tab has a row for every option: 39 rows in eight sections,
+114 label keys. [tabrows.py](tabrows.py) adds the 19 rows of 2.0.0 to the
+relocated 1.2.0 data and gives the seven Gyro rows one description each. The
+World weather and time rows stay excluded. Their 15 donor edits live only in
+[the test data](world_rows.h).
 
-* Check weather and rain in the unmodified game before deciding whether to
-  carry either fix forward.
-* The settings tab has a row for every option: 39 rows in eight sections,
-  108 label keys. [tabrows.py](tabrows.py) adds the 19 rows of 2.0.0 to the
-  relocated 1.2.0 data. The World weather and time rows stay excluded. Their
-  15 donor edits live only in [the test data](world_rows.h). Confirm the menu
-  objects and value updates in game.
-* Custom radio has updated station rules and shared player data. The wheel
-  callback, asset fields, mixer state and song labels still need live checks.
-* Gyro aim and Smooth steering need camera and vehicle tests. The offline
-  Store notice needs a check of the selection event and time window.
-* ATM cash steps needs the current UI classes and picker layout confirmed.
-  The old fixed text addresses are disabled. The colour filter also stays
-  off until its modifier data and interactions with game effects are verified.
-
-The existing XML belongs to 01.002.001. A new XML comes last and will omit
-the settings tab. The [new memory map](caves.map) includes reservations for
-unfinished features. External mod overlaps reported by `--compat` apply only
-to the [old map](../caves.map).
+The [new memory map](caves.map) covers this build. External mod overlaps
+reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
 
 ## Offline checks
 

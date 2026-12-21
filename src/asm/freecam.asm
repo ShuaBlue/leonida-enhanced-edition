@@ -1,5 +1,5 @@
 ; GTA VI (PPSA38500 v01.003.001) Freecam 1.0 by SoftCastleCode: R3 + D-pad Left = free camera on / off.
-; Build: nasm -f bin -o freecam.bin freecam.asm   (bytes go to RVA CAVE; XML address = RVA + 0x400000)
+; Build: nasm -f bin -o freecam.bin freecam.asm   (bytes go to RVA CAVE)
 ;
 ; While it is on:
 ;   left stick  = move (forward / back / sideways, where the camera looks)
