@@ -751,8 +751,8 @@ static void tog_tick(void) {
             }
             g_tog_last[i] = v != 0; g_cfg[gi] = v != 0;
             int r = cfg_set(t->name, v != 0);
-            lg("%s row: %s from the next start%s", t->name, v ? "on" : "off", r ? " (settings.txt NOT written)" : "");
-            if (!r) notify("%s %s (next start)", t->name, v ? "on" : "off");
+            lg("%s row: %s from the next game start%s", t->name, v ? "on" : "off", r ? " (settings.txt NOT written)" : "");
+            if (!r) notify("%s %s from the next game start", t->name, v ? "on" : "off");
             continue;
         }
         int st = live_state(t->l, t->n), on = st == 1;   /* 1 on, 0 off (caves a row left stay), -1 neither */
@@ -1141,7 +1141,7 @@ static void fc_save(float speed, float look) {
     FILE *f = fopen(FCCFG, "w");
     if (!f) return;
     fprintf(f, "# Leonida Enhanced Freecam (R3 + D-pad Left). Left stick move, right stick look, R1 / L1 up / down,\n"
-               "# R2 faster (x5), L2 slower (x0.1), D-pad Up / Down speed x2 / /2 (saved here).\n"
+               "# R2 faster (x5), L2 slower (x0.1), D-pad Up / Down double / halve the speed (saved here).\n"
                "# speed = metres per second (0.25 to 128), look = turn speed in radians per second.\n"
                "speed=%g\nlook=%g\n", (double)speed, (double)look);
     fclose(f);
@@ -1183,7 +1183,7 @@ static void fc_tick(void) {
     if (s.ntog != g_fc_tog) {
         g_fc_tog = s.ntog;
         if (s.on) notify("Freecam on\nL stick move, R stick look\nR1 / L1 up / down, R2 fast, L2 slow\n"
-                         "D-pad Up / Down speed x2 / /2 (%g m/s)\nR3 + Left: back", (double)s.speed);
+                         "D-pad Up / Down: double / halve speed (%g m/s)\nR3 + Left: back", (double)s.speed);
         else notify("Freecam off");
         lg("Freecam %s: hooks pad %u, camera %u (%u while on)", s.on ? "on" : "off", s.npad, s.ncam, s.ncamon);
     }

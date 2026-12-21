@@ -7,7 +7,8 @@ layout.py relocates the v1.2.0 tab data and then calls extend() here; --verify c
   labels still in use plus the new ones, with the 1.2.0 texts unchanged; it grows past the old 0xE808000 end;
 * the row list leaves the BSS tail (0xE6E32C0, 24 slots) for ROW_LIST in the own block, and the row-add cave's
   `lea rbx` (patches.h line 0x8ECB954) points there;
-* two 1.2.0 rows change section (Radio Volume to Radio, Skip Intro Logos to System);
+* two 1.2.0 rows change section (Radio Volume to Radio, Skip Intro Logos to System), and the seven Gyro rows get
+  one description each instead of a shared one (RETEXT);
 * the new rows' title records (TITLES), row objects (OBJECTS) and u32 values (BSS slots from 23) are added.
 
 Record formats (decoded from the 1.2.0 data, notes/ee200-tabrows.md): a title record is 20 u32 words {page, page,
@@ -52,9 +53,22 @@ MOVED = {
     0x948A2432: ("radio", 0x3E5),   # Radio Volume, was Experimental
     0xF456E802: ("system", 0x3E2),  # Skip Intro Logos, was Game Start
 }
-# 1.2.0 labels nothing shows any more: Experimental and Game Start (sections now empty), and the old Radio row and
-# Car Only row with their descriptions (no row since 1.2.0). The inert rows 4, 21 and 22 keep their Unused labels.
-DROPPED = {0x4EFABB6A, 0xDB978DFC, 0x3D69EFD6, 0x10F5829C, 0x0FDCBE8C, 0x57A7FFE2}
+# 1.2.0 rows that get their own description: title hash -> (description key, text). In 1.2.0 the seven Gyro rows
+# shared one text (label 0x7F70E965), which started "(off by default)" even on a row that showed On.
+RETEXT = {
+    0xA9D5ACF6: ("vip_gyro_aim_desc", "Hold L2 on foot and turn the controller to aim. The Gyro rows below set where "
+                 "it works, how fast it turns and which way."),
+    0x94EE7B37: ("vip_gyro_tp_desc", "Gyro aim works in third person."),
+    0x69E0111F: ("vip_gyro_fp_desc", "Gyro aim works in first person, also when aiming down sights (R3)."),
+    0x9C011DBD: ("vip_gyro_sens_desc", "How fast gyro aim turns left and right. 10 = 1:1 (1 to 30)."),
+    0xDE138BE8: ("vip_gyro_sens_y_desc", "How fast gyro aim turns up and down. 10 = 1:1 (1 to 30)."),
+    0x06B41B53: ("vip_gyro_inv_x_desc", "Turning the controller left or right moves the aim the other way."),
+    0x3B948517: ("vip_gyro_inv_y_desc", "Tilting the controller up or down moves the aim the other way."),
+}
+# 1.2.0 labels nothing shows any more: Experimental and Game Start (sections now empty), the old Radio row and
+# Car Only row with their descriptions (no row since 1.2.0), and the shared Gyro text (RETEXT). The inert rows 4, 21
+# and 22 keep their Unused labels.
+DROPPED = {0x4EFABB6A, 0xDB978DFC, 0x3D69EFD6, 0x10F5829C, 0x0FDCBE8C, 0x57A7FFE2, 0x7F70E965}
 
 NEXT = " Applies the next time you start the game."
 # The new rows: (slot, key, title, description, section, row priority, max or 0 for on/off). The slot numbers the
@@ -75,7 +89,7 @@ ROWS = [
      "PS5 Pro with PSSR only: less sky flashing when you drive fast." + NEXT, "performance", 0x3E4, 0),
     (28, "vip_tp_fov", "Third Person FOV",
      "0 = Off: the game's own view. 1-74 widens or narrows the third-person view: 14 = 100 %, each step 5 % "
-     "(35 % to 400 %). Also kept in fov.txt. Not used while Ultrawide is on.", "camera", 0x3E2, 74),
+     "(35 % to 400 %). The value is also saved in fov.txt. Not used while Ultrawide is on.", "camera", 0x3E2, 74),
     (29, "vip_first_person", "First Person",
      "R3 + D-pad Right switches between first and third person." + NEXT, "camera", 0x3DE, 0),
     (30, "vip_freecam", "Freecam",
@@ -201,24 +215,29 @@ def extend(data):
     known_ids = {struct.unpack("<I", mem.rd(o + 0x40, 4))[0] for o in rows_old}
     hashes = {h for h, s in labels}
 
-    # 1.2.0 rows that move section
-    moved = 0
+    # 1.2.0 rows that move section or get their own description
+    moved = retexted = 0
     for o in rows_old:
         rec = mem.q(o + 0x60) - BASE
         w = list(struct.unpack("<20I", mem.rd(rec, 80)))
+        before = list(w)
         if w[4] in MOVED:
             sec, order = MOVED[w[4]]
             w[2], w[3], w[9] = SECTIONS[sec][0], SECTIONS[sec][2], order
-            for b, d in data.items():
-                if b <= rec < b + len(d):
-                    d[rec - b:rec - b + 80] = struct.pack("<20I", *w)
             moved += 1
         elif w[2] not in {s[0] for s in SECTIONS.values()} or w[3] != next(s[2] for s in SECTIONS.values() if s[0] == w[2]):
             raise ValueError(f"1.2.0 row {w[4]:#x} is in a section this table does not keep")
-    if moved != len(MOVED):
-        raise ValueError("a moved 1.2.0 row was not found")
+        if w[4] in RETEXT:
+            w[5] = joaat(RETEXT[w[4]][0])
+            retexted += 1
+        if w != before:
+            for b, d in data.items():
+                if b <= rec < b + len(d):
+                    d[rec - b:rec - b + 80] = struct.pack("<20I", *w)
+    if moved != len(MOVED) or retexted != len(RETEXT):
+        raise ValueError("a moved or retexted 1.2.0 row was not found")
 
-    # labels: the 1.2.0 ones still shown, then sections and rows
+    # labels: the 1.2.0 ones still shown, then sections, the new 1.2.0 row descriptions and the new rows
     new = [(h, s) for h, s in labels if h not in DROPPED]
     if len(new) != len(labels) - len(DROPPED):
         raise ValueError("a dropped label is not in the 1.2.0 list")
@@ -227,6 +246,11 @@ def extend(data):
             new.append((h, text_ok(s)))
         elif dict(labels)[h] != s:
             raise ValueError(f"section label {h:#x} text changed")
+    for key, text in RETEXT.values():
+        h = joaat(key)
+        if h in hashes or any(h == x for x, _ in new):
+            raise ValueError(f"label hash {h:#x} of {key} is taken")
+        new.append((h, text_ok(text)))
     defines, records, objects, pointers = [], [], [], [mem.q(OLD_LIST + 8 * i) for i in range(20)]
     obj_at = None
     for n, (slot, key, title, desc, sec, order, maxv) in enumerate(ROWS):
