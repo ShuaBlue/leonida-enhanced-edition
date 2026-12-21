@@ -11,6 +11,8 @@ mod changed the code it checks, it changes nothing and says so in a notification
 `https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`), and do not run 1.2.0 on
 01.003.001.
 
+**Video:** [Leonida Enhanced Edition 2.0.0 on YouTube](https://youtu.be/Dk9AVzvFB3M) (80 s, every main feature)
+
 ![Rain fix off and on](images/screens/rain-fix.jpg)
 
 <table>
