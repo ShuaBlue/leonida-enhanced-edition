@@ -1,6 +1,6 @@
 # Leonida Enhanced Edition
 
-A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game runs: 60 fps at 120 Hz, weather and
+A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game runs: a higher frame rate with 120 Hz output, weather and
 rain fixes, a radio station with your own music, camera and picture options, and a LEONIDA tab in the game's
 settings. A continuation of [VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3, based on VI-Patch 1.9.5.
 
@@ -10,6 +10,13 @@ mod changed the code it checks, it changes nothing and says so in a notification
 [1.2.0](https://github.com/lowbit/leonida-enhanced-edition/releases/tag/v1.2.0) (Payload Manager source:
 `https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`), and do not run 1.2.0 on
 01.003.001.
+
+![Rain fix off and on](images/screens/rain-fix.jpg)
+
+| | |
+|---|---|
+| ![The LEONIDA tab](images/screens/leonida-tab.jpg) | ![Custom radio](images/screens/custom-radio.jpg) |
+| ![Color filters](images/screens/color-filters.jpg) | ![ATM cash steps](images/screens/atm-cash-steps.jpg) |
 
 ## Install
 
