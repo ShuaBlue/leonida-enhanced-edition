@@ -2471,15 +2471,7 @@ static void lv_tick(void) {
       (image vtable slot 22) with tm = [[0xAEE73D0] + 0x9E80] (UI HAL's texture manager, vtable 0xA341A98; the other HAL
       0xAEE73D8 as fallback). Off the render thread that call queues the texture and waits until the render thread made it,
       so only our helper waits. Result: [image+0x10] = texture (vtable 0xA341D40), [[tex+0x60]] = grcTexture (128x128).
-   4. Row of an icon key (game 0xC36270, read here without calling it): bucket [0xE296290 + (key & 0xFFF) * 8], count
-      u16 [0xE294280 + (key & 0xFFF) * 2], u64 entries whose low 41 bits == key >> 23; object = [[0xE293280 + page * 8]] +
-      off (page = bits 41..48, off = (bits 49..63) * 8). Slot = [0xE68B960] + (u16 [object + 6] << 4): +0 texture,
-      bytes +0xC / +0xE both non-zero = in use. The row exists only after the wheel drew it once.
-   5. Never ours in the slot when the game drops it (ic_follow, every 50 ms): dropping it (loading a save) frees
-      [object + 0x18] through the streaming allocator, and ours is not from that pool -> int 0x41 / SIGBUS (issue #135).
-      Ours while playing; the game's own texture (g_ic_orig) back as soon as the game pauses (a save is loaded from the
-      pause menu) or the slot stops being in use. Only while the wheel is open was too late: the wheel takes its icon
-      when it opens, so a 50 ms poll gave ours on some opens and The Vault's on others. */
+   4. How the picture reaches the wheel without touching the game's icon slots: "Own VI icon v3" below. */
 #include "ri_icon.h"
 #include "ri_iconhook.h"
 #define RI_ICONHOOK 0x8ECAE70u     /* stays in the eboot cave: moved to the own block, the game closed when the wheel was scrolled (console 2026-12-02); it starts a game thread (icon_worker) */
@@ -2490,8 +2482,7 @@ static void lv_tick(void) {
 #define RI_TEX_VT   0xA341D40u                 /* UI texture vtable (RVA; VA 0xA741D40) */
 static int g_ic;                              /* 0 not yet, 1 waiting for the image, 3 waiting for its texture, 2 ready, -1 off */
 static int64_t g_ic_t;
-static uint64_t g_ic_tex, g_ic_orig, g_ic_slot, g_ic_img;
-static int g_ic_wait_log;
+static uint64_t g_ic_tex, g_ic_img;
 static int tex_dims_ok(uint64_t t, int want128) {
     uint16_t wh[2] = {0};
     if (t < 0x100000000ull || (t & 7) || rc_rd(t + 0x38, wh, 4)) return 0;
@@ -2633,7 +2624,7 @@ static void ri_icon(void) {
         if (img && done == 3) {                       /* texture made by an earlier payload in this game */
             g_ic = -1; g_ic_img = img;
             if (!(g_ic_tex = ic_check_tex(img, tex))) return;
-            g_ic = 2; g_ic_wait_log = 0;
+            g_ic = 2;
             lg("Radio icon: texture %llx from an earlier payload in this game", (unsigned long long)g_ic_tex); return;
         }
         if (img && (done == 2 || req == 3)) { g_ic = 3; g_ic_t = now_ms(); g_ic_img = img; lg("Radio icon: texture still pending from an earlier payload"); return; }
@@ -2712,7 +2703,7 @@ static void ri_icon(void) {
         ++g_fic_i;   /* v3 live icon (console 2026-12-04: pixels written into the shown picture appear at once, wheel open):
                         ONE picture for all folders; a folder switch copies that folder's pixels into it (ip_folder_changed) */
         g_ic_img = g_fic_img[0]; g_ic_tex = g_fic_tex[0];
-        g_ic = 2; g_ic_wait_log = 0;
+        g_ic = 2;
     }
 }
 /* Own VI icon v3 (runs/iconfix/ICONFIX.md, console 2026-12-03 crash): the old slot swap (ic_follow, removed) put OUR texture into the game's
@@ -3335,7 +3326,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int steering_seen = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
     g_ic_wait = 0; g_ic_retries = 0;
     lv_reset(); memset(&g_sw, 0, sizeof g_sw); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
