@@ -2461,7 +2461,7 @@ static void lv_tick(void) {
     lg("Radio live label: heal: event for the wheel's selection %u (radio was %llx)", last.index, (unsigned long long)cur);
 }
 /* Own wheel icon (RADIO-INJECT.md sec. 7; game facts from the user's notes + our dump decode, our own code). Custom's row
-   uses the donor station's icon key (The Vault). That row's texture is swapped for ours; anything failing = The Vault stays.
+   uses the donor station's icon key (The Vault). The image hook hands ours out for that key; anything failing = The Vault stays.
    1. ri_iconhook (runs/radioinject/icon.c, 312 B at RI_ICONHOOK) is chained in front of the names cave at the text
       lookup 0x1E19C40 (a game UI thread). Pass 1: the UI image factory 0x8E418B0(1, 1, &{128, 128}, 0, 0, 0)
       (= RawImage::Create, format 1 RGBA) -> image, count +1. It never makes a GPU texture (+0x10 stays 0, any thread).
