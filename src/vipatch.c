@@ -1610,11 +1610,12 @@ static uint32_t g_pad_last;
    function handle (0x80000000 | heap << 28 | index << 4 | type, resolved like the game's 0x44586E0: the heap's context is
    one of the three at 0xAB193F8 with +0x17E8 == heap, its handle table of that type {u64 base, u32 capacity, u32 stride}
    at +0x15A8 + type * 0x40, the slot's low 56 bits point to the object) names a script delegate: +0x8 type descriptor
-   0xA209120, +0x10 0, +0x18 u32 function reference = 0x0010A92E for the radio wheel. The registration id is remembered
+   0xA209120, +0x10 0, +0x18 u32 function reference = RW_CB_FN for the radio wheel. The registration id is remembered
    while the wheel stays open. Read only; any read that fails or does not fit = not the radio wheel. */
 #define RO_CALLBACKS  0xD88u                  /* radio object: station callback list, {u32 capacity, u32 count, u64 entries} */
 #define RW_CB_VT      0xA24A5E8u              /* vtable of a callback entry */
-#define RW_CB_FN      0x0010A92Eu             /* wheel script reference from 01.002.001, verify in game */
+#define RW_CB_FN      0x0010A7B8u             /* wheel script reference (01.002.001: 0x0010A92E); console 2026-12-21: the
+                                                 radio wheel's only callback, none in the weapon wheel */
 #define SCR_HEAPS     0xAB193F8u              /* the three script heap contexts */
 #define SCR_DELEGATE  0xA209120u              /* type descriptor of a script delegate */
 static uint32_t g_rw_cb;                      /* registration id of the radio wheel's callback while it is open; 0 = closed */
@@ -1650,8 +1651,7 @@ static int radio_wheel_open(uint64_t ro) {
             if (!(g_rw_note & 1)) { g_rw_note |= 1; lg("Radio: radio wheel open: its station callback is registered (id %u, function %08x)", e.id, fn); }
             g_rw_cb = e.id; return 1;
         }
-        /* each new function once (at most 8 a game): opening the radio wheel and the weapon wheel on 01.003.001 tells
-           whether RW_CB_FN still names the radio wheel's script function */
+        /* each other function once (at most 8 a game): a radio wheel that logs one here has moved RW_CB_FN */
         int seen = 0;
         for (int k = 0; k < g_rw_nother; k++) seen |= g_rw_other[k] == fn;
         if (!seen && g_rw_nother < 8) {
@@ -2492,7 +2492,6 @@ static int g_ic;                              /* 0 not yet, 1 waiting for the im
 static int64_t g_ic_t;
 static uint64_t g_ic_tex, g_ic_orig, g_ic_slot, g_ic_img;
 static int g_ic_wait_log;
-static const uint8_t IC_NAMES_JMP[8] = { 0xe9, 0x3b, 0x05, 0x00, 0x07, 0x90, 0x90, 0x90 };
 static int tex_dims_ok(uint64_t t, int want128) {
     uint16_t wh[2] = {0};
     if (t < 0x100000000ull || (t & 7) || rc_rd(t + 0x38, wh, 4)) return 0;
@@ -2500,12 +2499,12 @@ static int tex_dims_ok(uint64_t t, int want128) {
 }
 static void ic_site_back(void) {             /* text lookup site back to the names jump (only if it is ours) */
     uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
-    if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && site[0] == 0xe9 && !memcmp(site + 1, &rel, 4)) phys_rw(g_base + CAP_SITE, (void *)IC_NAMES_JMP, 8, 1);
+    if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && site[0] == 0xe9 && !memcmp(site + 1, &rel, 4)) phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
 }
 static int ic_site_hook(void) {
     uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
     uint8_t hj[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 }; memcpy(hj + 1, &rel, 4);
-    if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, IC_NAMES_JMP, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
+    if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
     return phys_rw(g_base + CAP_SITE, hj, 8, 1);
 }
 /* No text lookup within 10 s of a request (#276: seen after a game restart, the hook then gave up for the whole game).
