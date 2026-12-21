@@ -4,6 +4,7 @@
 #define LEONIDA_WEATHER_RUNTIME_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include "weather.h"
 #ifndef WEATHER_OBSERVE
 #define WEATHER_OBSERVE 0
@@ -31,24 +32,61 @@ static void wf_reset(void) {
     g_wf_event = WF_WAIT;
 }
 
-/* Story table lookup follows the game's 12-byte entries and linear probing.
-   Never treat an unreadable or unterminated chain as an absent story flag. */
-static int wf_step(void) {
+/* Story table lookup follows the game's 12-byte entries and linear probing
+   (0x3BEB65 in 01.003.001, the same loop as 0x3E6371 in 01.002.001): count
+   at WF_FLAGS, entries at WF_FLAGS + 8, key at +0, 0 ends a chain.
+   Returns 1 found, 0 absent, -1 unreadable or unterminated. */
+static int wf_flag(uint32_t name, uint32_t count, uint64_t entries) {
+    uint32_t hash = 1;
+    for (uint32_t n = 0; n < count && n < 128; ++n) {
+        if (cf_prd(NULL, entries + ((name + n) & (count - 1)) * 12ull, &hash, 4)) return -1;
+        if (hash == name) return 1;
+        if (!hash) return 0;
+    }
+    return -1;
+}
+/* The most advanced story flag decides. Never treat an unreadable chain
+   before it as an absent flag. Later flags only fill the log's list. */
+static int wf_step(uint32_t *flags) {
     uint32_t count;
     uint64_t entries;
+    int step = WF_STEPS;
+    *flags = 0;
     if (cf_prd(NULL, g_base + WF_FLAGS, &count, 4) || !count || count > 65536 ||
         (count & (count - 1)) || cf_prd(NULL, g_base + WF_FLAGS + 8, &entries, 8) || !entries) return -1;
     for (int i = 0; i < WF_STEPS; i++) {
-        uint32_t name = wf_story[i].flag, hash = 1;
-        for (uint32_t n = 0; n < count && n < 128; ++n) {
-            uint32_t index = (name + n) & (count - 1);
-            if (cf_prd(NULL, entries + index * 12ull, &hash, 4)) return -1;
-            if (hash == name) return i;
-            if (!hash) break;
+        int found = wf_flag(wf_story[i].flag, count, entries);
+        if (found < 0 && step == WF_STEPS) return -1;
+        if (found < 0) *flags |= WF_FLAGS_PARTIAL;
+        if (found > 0) {
+            *flags |= 1u << i;
+            if (step == WF_STEPS) step = i;
         }
-        if (hash) return -1;
     }
-    return WF_STEPS;
+    return step;
+}
+/* Used slots in the flag set, for the log only. A nearly empty set means the
+   save is not loaded yet (the title screen and the first seconds of a load). */
+static int wf_flag_use(uint32_t *count) {
+    static struct { uint32_t key; uint8_t value[8]; } chunk[256];
+    _Static_assert(sizeof chunk[0] == 12, "flag entry");
+    uint64_t entries;
+    int used = 0;
+    if (cf_prd(NULL, g_base + WF_FLAGS, count, 4) || !*count || *count > 65536 ||
+        cf_prd(NULL, g_base + WF_FLAGS + 8, &entries, 8) || !entries) return -1;
+    for (uint32_t i = 0; i < *count; i += 256) {
+        uint32_t n = *count - i < 256 ? *count - i : 256;
+        if (cf_prd(NULL, entries + i * 12ull, chunk, n * sizeof chunk[0])) return -1;
+        for (uint32_t k = 0; k < n; k++) used += chunk[k].key != 0;
+    }
+    return used;
+}
+static const char *wf_season(uint32_t set) {
+    static const struct { uint32_t set; const char *name; } names[] = {
+        {0x3eac282a, "Winter"}, {0x6a4fdbc9, "Spring"}, {0x91f6d955, "Summer"}, {0x6c51f409, "Autumn"},
+    };
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++) if (names[i].set == set) return names[i].name;
+    return "unknown";
 }
 
 /* Match the set and cycle by name, as the season selector does. Its final
@@ -74,7 +112,7 @@ static int wf_sample_read(struct wf_sample *w) {
         cf_prd(NULL, g_base + WF_SETS + 8, &n, 2) || n != WF_SEASONS ||
         cf_prd(NULL, g_base + WF_SETS, &table, 8) || !table ||
         cf_prd(NULL, table, sets, sizeof sets)) return -1;
-    w->step = wf_step();
+    w->step = wf_step(&w->flags);
     if (!wf_valid(w)) return -1;
     int found = 0;
     for (unsigned i = 0; i < n; ++i) {
@@ -85,6 +123,10 @@ static int wf_sample_read(struct wf_sample *w) {
         if (!known || !sets[i].cycles || !sets[i].n || sets[i].n > 8 ||
             (i == w->active.set && w->active.cycle >= sets[i].n) ||
             cf_prd(NULL, sets[i].cycles, cycles, sets[i].n * sizeof *cycles)) return -1;
+        if (i == w->active.set) {
+            w->set_name = sets[i].name;
+            w->cycle_name = cycles[w->active.cycle].name;
+        }
         for (unsigned j = 0; j < sets[i].n; ++j) {
             if (!cycles[j].days || !cycles[j].n || cycles[j].n > 4u * patterns) return -1;
             if (w->step < WF_STEPS && sets[i].name == wf_story[w->step].set &&
@@ -110,11 +152,19 @@ static void wf_tick(void) {
         return;
     }
     struct wf_sample *prev = &g_wf.prev;
-    if (!g_wf.have || w.step != prev->step || !wf_same(w.active, prev->active) ||
+    if (!g_wf.have || w.step != prev->step || w.flags != prev->flags || !wf_same(w.active, prev->active) ||
         w.pin != prev->pin || w.target != prev->target || w.hold != prev->hold || w.offset != prev->offset) {
-        lg("Weather fix: %02d:%02d season %u/%u, story %s, pin %d target %d hold %d day offset %d%s",
-           w.clock.hour, w.clock.minute, w.active.set, w.active.cycle,
-           w.step < WF_STEPS ? wf_story[w.step].name : "no matching flag",
+        char flags[40] = "none";
+        size_t at = 0;
+        for (int i = WF_STEPS - 1; i >= 0; i--)
+            if (w.flags & (1u << i)) at += snprintf(flags + at, sizeof flags - at, "%s%s", at ? " " : "", wf_story[i].tag);
+        if (w.flags & WF_FLAGS_PARTIAL) snprintf(flags + at, sizeof flags - at, "%s?", at ? " " : "");
+        uint32_t slots = 0;
+        int used = wf_flag_use(&slots);
+        lg("Weather fix: %02d:%02d season %u/%u (%s %08x), story %s (flags %s, %d of %u slots used), "
+           "pin %d target %d hold %d day offset %d%s",
+           w.clock.hour, w.clock.minute, w.active.set, w.active.cycle, wf_season(w.set_name), w.cycle_name,
+           w.step < WF_STEPS ? wf_story[w.step].name : "no matching flag", flags, used, slots,
            w.pin, w.target, w.hold, w.offset, WEATHER_OBSERVE ? " (observe only)" : "");
     }
     enum wf_action action = wf_decide(&g_wf, &w, wf_latest_save());
