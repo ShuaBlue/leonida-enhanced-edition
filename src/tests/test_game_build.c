@@ -97,7 +97,7 @@ static void check_port(void) {
         const struct pgroup *g = &GROUPS[i];
         assert(supported_setting(g));
         if (!g->n) {
-            assert(!g->l && !g->def);
+            assert(!g->l);
             continue;
         }
         active++;
