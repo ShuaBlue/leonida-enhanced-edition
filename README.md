@@ -4,8 +4,9 @@ A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game ru
 rain fixes, a radio station with your own music, camera and picture options, and a LEONIDA tab in the game's
 settings. A continuation of [VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3, based on VI-Patch 1.9.5.
 
-**For GTA VI `PPSA38500` version 01.003.001 only.** Do not use it with any other version: it checks the game first
-and changes nothing on another one. On 01.002.001, stay on
+**For GTA VI version 01.003.001 only.** Tested on `PPSA38500`. `PPSA01547` and `PPSA29660` are accepted only when
+their game code is identical to it (not tested by us). It checks the game first: on any other version, or when another
+mod changed the code it checks, it changes nothing and says so in a notification. On 01.002.001 (`PPSA38500`), stay on
 [1.2.0](https://github.com/lowbit/leonida-enhanced-edition/releases/tag/v1.2.0) (Payload Manager source:
 `https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`), and do not run 1.2.0 on
 01.003.001.
@@ -18,7 +19,7 @@ and changes nothing on another one. On 01.002.001, stay on
    after kstuff. Or add this source (Settings, Manage Sources) to install and update it from there:
    `https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
 3. Take VI-Patch out of autoload: only one of the two can run.
-4. Reboot, or load it from Payload Manager, then start GTA VI. A notification lists the patches that went in.
+4. Reboot, or load it from Payload Manager, then start GTA VI. A notification says how many patches went in.
 
 Load it before GTA VI starts (autoload does that). Loaded later, 120 Hz and 40 FPS stay off and the Close game fix
 comes too late.
@@ -27,11 +28,13 @@ comes too late.
 
 - Set everything in the game: **Settings > LEONIDA**. Every option has a row. Rows that work live switch at once;
   the others say that they apply at the next game start. Your choices are saved in `/data/leonida-ee/settings.txt`,
-  so there is no need to edit it.
+  so there is no need to edit it. One exception: with Unlock Hidden Settings off the tab is gone from the next start,
+  and only `Unlock hidden settings=1` in settings.txt brings it back.
 - Custom radio music: `/data/leonida-ee/radio/` (MP3, FLAC, OGG, WAV). Subfolders are playlists, each with an optional
   `cover.png` or `cover.jpg`. A `radio` folder on a USB drive or extended storage works too.
 - Coming from VI-Patch: your settings and music move over by themselves at the first start. `/data/vi-patch/` is kept,
   with a note that says what moved.
+- Do not run HQ Cash Control together with ATM cash steps: both would step the ATM amount.
 - Log: `/data/leonida-ee/payload.log`.
 
 ## Features
@@ -44,16 +47,16 @@ comes too late.
 | 1080p / 720p | off | Renders at a lower resolution for a steadier frame rate. | Partly |
 | PS5 Pro preset (TAA / PSSR) | off | The base PS5 graphics preset on a PS5 Pro, for more fps. | Not yet |
 | PSSR auto exposure | off | PS5 Pro with PSSR: less sky flashing when driving fast. | Not yet |
-| Weather fix | on | The season follows your story chapter, and weather that a mission left stuck starts changing again. It does not make rain: that is the Rain fix. | Partly |
+| Weather fix | on | The season follows your story chapter. It also releases weather that a mission left stuck (that part was not seen on 01.003.001). It does not make rain: that is the Rain fix. | Partly |
 | Rain fix | on | Rain days really rain. Without it the forecast says rain but the sky and roads stay dry, because the season rain types have no rain clouds. The 01.003 game update did not fix this. | Yes |
 | Close game fix | on | Close Game after loading a save no longer hangs with CE-108255-1. | Yes |
 | Remote Play vibration fix | off | Controller vibration over Remote Play. | Partly |
 | First person | off | R3 + D-pad Right switches first and third person. | Yes |
 | Freecam | off | R3 + D-pad Left: a free camera. | Yes |
-| Gyro aim | off | Hold L2 on foot and turn the controller to aim. | Yes |
-| FOV | on | Third and first person field of view, both live in the tab. | Yes |
+| Gyro aim | off | Hold L2 on foot and turn the controller to aim. | Partly |
+| FOV | on | Third and first person field of view, both live in the tab. | Yes (third person) |
 | Ultrawide 21:9 / 32:9 | off | For ultrawide monitors set to stretch. | Yes |
-| Unlock hidden settings | on | The game's hidden settings rows and the LEONIDA tab. | Yes |
+| Unlock hidden settings | on | The LEONIDA tab and the game's hidden settings rows. | Yes (the tab) |
 | Color filter | off | Eleven color looks, with a strength row. | Yes |
 | No Vignette, No lens flare, No Bloom | off | Picture options, switched live in the tab. | Yes |
 | No Dark Edges, No depth of field, No Motion Blur, No Camera Shake | off | Picture options, switched live in the tab. | Partly |
@@ -65,8 +68,8 @@ comes too late.
 | ATM cash steps | off | Fixed amount steps at an ATM: D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000. | Yes |
 | Custom radio | off | A Custom station with your own music, at a steady level. In the radio wheel: R2 / L2 skip, L3 next playlist. | Yes |
 
-"Tested" is for 01.003.001 on a base PS5 (FW 13.00). Yes: seen working in the game. Partly: switched on and checked in
-the game's memory or the log, not seen on screen.
+"Tested" is for `PPSA38500` 01.003.001 on a base PS5 (FW 13.00). Yes: seen working or measured in the game. Partly:
+switched on and checked in the game's memory or the log, not seen on screen.
 
 ## Building
 

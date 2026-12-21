@@ -1,16 +1,23 @@
 # Leonida 2.0.0 for GTA VI 01.003.001
 
-This build is for `PPSA38500` 01.003.001 only. Players on 01.002.001 stay on 1.2.0.
+This build is for GTA VI 01.003.001 only, tested on `PPSA38500`. Players on
+01.002.001 stay on 1.2.0.
 
-Both games have the same title ID. Before applying changes, Leonida compares
+Both versions have the same title ID. Before applying changes, Leonida compares
 three unmodified portions of the game code with the bytes in
-[`game_build.h`](../game_build.h). All three must match.
+[`game_build.h`](../game_build.h). All three must match. The title IDs
+`PPSA01547` and `PPSA29660` (listed there too) are accepted only through the
+same check; they were not tested. The radio player and the Custom station tool
+run the check too before they write to the game.
 
 ## State
 
 [`PORTED`](../patches.h) lists every setting group this build applies. All
-of them were checked on the console with 01.003.001, except the PS5 Pro
-presets and PSSR auto exposure (no PS5 Pro to test on).
+of them were applied and read back on the console with 01.003.001, except the
+PS5 Pro presets and PSSR auto exposure (no PS5 Pro to test on). What was seen
+working in the game is the README's Tested column. Not checked: Gyro aim with
+the controller moved, First person FOV values, the game's own hidden settings
+rows, and the Weather fix releasing weather a mission left stuck.
 
 The settings tab has a row for every option: 39 rows in eight sections,
 114 label keys. [tabrows.py](tabrows.py) adds the 19 rows of 2.0.0 to the
