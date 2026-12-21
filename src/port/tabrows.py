@@ -1,0 +1,294 @@
+"""LEONIDA tab rows added in 2.0.0: one row for every option, so nobody needs settings.txt.
+
+layout.py relocates the v1.2.0 tab data and then calls extend() here; --verify compares patches.h with the result,
+--write puts it into patches.h. extend() works on the relocated records only and never on the game's data:
+
+* the label area at LABELS (lookup list, text objects, their shared vtable, strings) is built again from the 1.2.0
+  labels still in use plus the new ones, with the 1.2.0 texts unchanged; it grows past the old 0xE808000 end;
+* the row list leaves the BSS tail (0xE6E32C0, 24 slots) for ROW_LIST in the own block, and the row-add cave's
+  `lea rbx` (patches.h line 0x8ECB954) points there;
+* two 1.2.0 rows change section (Radio Volume to Radio, Skip Intro Logos to System);
+* the new rows' title records (TITLES), row objects (OBJECTS) and u32 values (BSS slots from 23) are added.
+
+Record formats (decoded from the 1.2.0 data, notes/ee200-tabrows.md): a title record is 20 u32 words {page, page,
+section label, section priority, title label = joaat(key), description label, kind 0 bool / 1 uint, 0, 0, row
+priority, min, max, step, 0...}; a row object is 104 bytes of links the game's menu code follows to the value and the
+title record; sections sort by priority (high first), rows inside a section by row priority.
+"""
+import struct
+
+BASE = 0x400000
+PAGE = 0xF2C8EDFE                 # the LEONIDA tab's page word in every title record
+ACCESSOR = 0xE806070              # vtable the game asks a row's metadata through (1.2.0 record)
+LABELS = 0xE806400                # label area start (the lookup cave reads the list here)
+TITLES = 0xE804F00                # new title records: in the 1.2.0 zone's free head (0xE804EC0..0xE8056D0)
+ROW_LIST = 0xE805C00              # new row list: in the free gap 0xE805BD0..0xE806040
+VALUES = 0xE6E3D00                # u32 row values, slot n at VALUES + 4 n (slots 4, 21 and 22 are the inert rows')
+ROW_CAVE = 0x8ECB954              # row-add cave: `lea rbx, [rip + d]` at +6, d at +9
+TAB_END = 0xE80A000               # end of the tab's own-block reservation (caves.map, TAB_HI in vipatch.c)
+OLD_LIST = 0xE6E32C0              # the 1.2.0 row list in the BSS tail, replaced by ROW_LIST
+OLD_LABELS = (0xE806400, 0xE806800, 0xE806C00, 0xE807000, 0xE807400, 0xE807800)
+CHUNK = 1024                      # patches.h line size for the label area
+
+
+def joaat(s):
+    h = 0
+    for c in s.encode():
+        h = (h + c) & 0xFFFFFFFF
+        h = (h + (h << 10)) & 0xFFFFFFFF
+        h ^= h >> 6
+    h = (h + (h << 3)) & 0xFFFFFFFF
+    h ^= h >> 11
+    return (h + (h << 15)) & 0xFFFFFFFF
+
+
+# section: (label hash = joaat("vip_sec_<name>"), text, priority). Picture, Camera, Screen and Radio are 1.2.0 labels;
+# World is the 1.2.0 World section's label (left out of the port with its rows, see world_rows.h).
+SECTIONS = {name: (joaat("vip_sec_" + name), text, prio) for name, text, prio in (
+    ("performance", "Performance", 10), ("picture", "Picture", 8), ("camera", "Camera", 7), ("screen", "Screen", 6),
+    ("world", "World", 5), ("driving", "Driving", 4), ("radio", "Radio", 3), ("system", "System", 2))}
+# 1.2.0 rows that move: title hash -> (section, row priority)
+MOVED = {
+    0x948A2432: ("radio", 0x3E5),   # Radio Volume, was Experimental
+    0xF456E802: ("system", 0x3E2),  # Skip Intro Logos, was Game Start
+}
+# 1.2.0 labels nothing shows any more: Experimental and Game Start (sections now empty), and the old Radio row and
+# Car Only row with their descriptions (no row since 1.2.0). The inert rows 4, 21 and 22 keep their Unused labels.
+DROPPED = {0x4EFABB6A, 0xDB978DFC, 0x3D69EFD6, 0x10F5829C, 0x0FDCBE8C, 0x57A7FFE2}
+
+NEXT = " Applies the next time you start the game."
+# The new rows: (slot, key, title, description, section, row priority, max or 0 for on/off). The slot numbers the
+# OWNTOG_TITLE_n / OWNTOG_VAL_n defines and the value slot. Order inside a section: priority, high first.
+ROWS = [
+    (23, "vip_frame_rate", "Frame Rate",
+     "0 = 30 FPS (the game), 1 = 60 FPS, 2 = 40 FPS (needs 120 Hz)." + NEXT, "performance", 0x3E8, 2),
+    (24, "vip_120hz", "120 Hz",
+     "Switches the video output to 120 Hz so frames are paced evenly. The TV must support it. 40 FPS needs it." + NEXT,
+     "performance", 0x3E7, 0),
+    (25, "vip_resolution", "Resolution",
+     "0 = 1440p (the game), 1 = 1080p, 2 = 720p. A lower resolution keeps the frame rate steadier." + NEXT,
+     "performance", 0x3E6, 2),
+    (26, "vip_pro_preset", "PS5 Pro Preset",
+     "PS5 Pro only: the base PS5 graphics preset, for more FPS. 0 = Off, 1 = with PSSR, 2 = with TAA." + NEXT,
+     "performance", 0x3E5, 2),
+    (27, "vip_pssr_exposure", "PSSR Auto Exposure",
+     "PS5 Pro with PSSR only: less sky flashing when you drive fast." + NEXT, "performance", 0x3E4, 0),
+    (28, "vip_tp_fov", "Third Person FOV",
+     "0 = Off: the game's own view. 1-74 widens or narrows the third-person view: 14 = 100 %, each step 5 % "
+     "(35 % to 400 %). Also kept in fov.txt. Not used while Ultrawide is on.", "camera", 0x3E2, 74),
+    (29, "vip_first_person", "First Person",
+     "R3 + D-pad Right switches between first and third person." + NEXT, "camera", 0x3DE, 0),
+    (30, "vip_freecam", "Freecam",
+     "R3 + D-pad Left: a free camera you fly with the sticks. R3 + D-pad Left again to go back.", "camera", 0x3D5, 0),
+    (31, "vip_weather_fix", "Weather Fix",
+     "The weather follows the season of the story chapter instead of staying on the wrong one, and weather locks that "
+     "scripts leave behind are cleared.", "world", 0x3E8, 0),
+    (32, "vip_rain_fix", "Rain Fix",
+     "Rain days and showers get their rain clouds back, so rain falls at the strength the game sets.", "world", 0x3E7, 0),
+    (33, "vip_no_criminal_profile", "No Criminal Profile",
+     "Crimes no longer lower your criminal profile." + NEXT, "world", 0x3E6, 0),
+    (34, "vip_atm_steps", "ATM Cash Steps",
+     "At an ATM the amount moves in fixed steps: D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000.",
+     "world", 0x3E5, 0),
+    (35, "vip_smooth_steering", "Smooth Steering",
+     "Softer steering for small stick movements in vehicles. Full lock stays the same.", "driving", 0x3E8, 0),
+    (36, "vip_custom_radio", "Custom Radio",
+     "Plays your own music on the Custom station (files in /data/leonida-ee/radio)." + NEXT, "radio", 0x3E6, 0),
+    (37, "vip_close_game_fix", "Close Game Fix",
+     "Closing the game from the PS5 menu after loading a save no longer ends in error CE-108255-1." + NEXT,
+     "system", 0x3E1, 0),
+    (38, "vip_rp_vibration", "Remote Play Vibration Fix",
+     "Controller vibration works over Remote Play.", "system", 0x3E0, 0),
+    (39, "vip_allow_recording", "Allow Recording Everywhere",
+     "The game never pauses PS5 recording or blocks screenshots.", "system", 0x3DF, 0),
+    (40, "vip_store_notice", "Offline Store Notice",
+     "Hides the Store dot, and the Store shows a short notice instead of a network error (text in "
+     "/data/leonida-ee/store.txt).", "system", 0x3DE, 0),
+    (41, "vip_hidden_settings", "Unlock Hidden Settings",
+     "The game's hidden settings and this LEONIDA tab. Off: both are gone from the next game start (Custom Radio on "
+     "keeps the tab). To get them back, set Unlock hidden settings=1 in /data/leonida-ee/settings.txt.",
+     "system", 0x3DD, 0),
+]
+
+
+class Mem:
+    """Read access across the relocated records (address -> bytearray)."""
+    def __init__(self, data):
+        self.data = data
+
+    def rd(self, a, n):
+        for b, d in self.data.items():
+            if b <= a and a + n <= b + len(d):
+                return bytes(d[a - b:a - b + n])
+        raise ValueError(f"tab data: {a:#x}..{a + n:#x} is not in one record")
+
+    def q(self, a):
+        return struct.unpack("<Q", self.rd(a, 8))[0]
+
+    def cstr(self, a):
+        out = bytearray()
+        while True:
+            c = self.rd(a + len(out), 1)
+            if c == b"\0":
+                return out.decode("ascii")
+            out += c
+
+
+def text_ok(s):
+    if not s.isascii() or "~" in s or "—" in s or len(s) > 260:
+        raise ValueError(f"label text not plain ASCII, has a game text token or is too long: {s!r}")
+    return s
+
+
+def old_labels(mem):
+    count = mem.q(LABELS)
+    out = []
+    for i in range(count):
+        h = mem.q(LABELS + 8 + 16 * i)
+        obj = mem.q(LABELS + 16 + 16 * i) - BASE
+        out.append((h, mem.cstr(mem.q(obj + 8) - BASE)))
+    return out, mem.q(LABELS + 16) - BASE          # the first object: its vtable is the shared one
+
+
+def label_area(labels, vtable):
+    """List {u64 count, {u64 hash, u64 object}...}, objects {u64 vtable, u64 text}, the vtable, the strings."""
+    n = len(labels)
+    objs = LABELS + 8 + 16 * n
+    vt = objs + 16 * n
+    strings = vt + len(vtable)
+    area = bytearray(struct.pack("<Q", n))
+    pool, where = bytearray(), {}
+    for h, s in labels:
+        if s not in where:
+            where[s] = strings + len(pool)
+            pool += s.encode("ascii") + b"\0"
+    for i, (h, s) in enumerate(labels):
+        area += struct.pack("<QQ", h, BASE + objs + 16 * i)
+    for h, s in labels:
+        area += struct.pack("<QQ", BASE + vt, BASE + where[s])
+    area += vtable + pool
+    return area
+
+
+def title_record(sec, prio, title, desc, order, maxv):
+    w = [PAGE, PAGE, sec, prio, title, desc, 1 if maxv else 0, 0, 0, order, 0, maxv, 1 if maxv else 0] + [0] * 7
+    return bytearray(struct.pack("<20I", *w))
+
+
+def row_object(at, value, title_at, uint, vtable, row_id):
+    o = bytearray(104)
+    struct.pack_into("<QQQQQQ", o, 0, BASE + at + 0x18, 0, BASE + value, vtable, BASE + at + 0x28, BASE + at + 0x58)
+    struct.pack_into("<IBBHH", o, 0x40, row_id, 6 if uint else 0, 0, 1, 0xFFFF)
+    struct.pack_into("<QQ", o, 0x58, BASE + ACCESSOR, BASE + title_at)
+    return o
+
+
+def extend(data):
+    """Apply the 2.0.0 rows to the relocated v1.2.0 tab records in place. Returns the new defines as
+    (prefix, hex) pairs in layout.py's DEFINE form."""
+    mem = Mem(data)
+    labels, first_obj = old_labels(mem)
+    vtable = mem.rd(mem.q(first_obj) - BASE, 64)
+    rows_old = []
+    for i in range(24):
+        p = mem.q(OLD_LIST + 8 * i)
+        if not p:
+            break
+        rows_old.append(p - BASE)
+    if len(rows_old) != 20:
+        raise ValueError("expected the 20 visible 1.2.0 rows")
+    game_vt = mem.q(rows_old[0] + 0x18)
+    known_ids = {struct.unpack("<I", mem.rd(o + 0x40, 4))[0] for o in rows_old}
+    hashes = {h for h, s in labels}
+
+    # 1.2.0 rows that move section
+    moved = 0
+    for o in rows_old:
+        rec = mem.q(o + 0x60) - BASE
+        w = list(struct.unpack("<20I", mem.rd(rec, 80)))
+        if w[4] in MOVED:
+            sec, order = MOVED[w[4]]
+            w[2], w[3], w[9] = SECTIONS[sec][0], SECTIONS[sec][2], order
+            for b, d in data.items():
+                if b <= rec < b + len(d):
+                    d[rec - b:rec - b + 80] = struct.pack("<20I", *w)
+            moved += 1
+        elif w[2] not in {s[0] for s in SECTIONS.values()} or w[3] != next(s[2] for s in SECTIONS.values() if s[0] == w[2]):
+            raise ValueError(f"1.2.0 row {w[4]:#x} is in a section this table does not keep")
+    if moved != len(MOVED):
+        raise ValueError("a moved 1.2.0 row was not found")
+
+    # labels: the 1.2.0 ones still shown, then sections and rows
+    new = [(h, s) for h, s in labels if h not in DROPPED]
+    if len(new) != len(labels) - len(DROPPED):
+        raise ValueError("a dropped label is not in the 1.2.0 list")
+    for key, (h, s, prio) in SECTIONS.items():
+        if h not in hashes:
+            new.append((h, text_ok(s)))
+        elif dict(labels)[h] != s:
+            raise ValueError(f"section label {h:#x} text changed")
+    defines, records, objects, pointers = [], [], [], [mem.q(OLD_LIST + 8 * i) for i in range(20)]
+    obj_at = None
+    for n, (slot, key, title, desc, sec, order, maxv) in enumerate(ROWS):
+        th, dh = joaat(key), joaat(key + "_desc")
+        rid = joaat(key + "_row")
+        for h in (th, dh):
+            if h in hashes or any(h == x for x, _ in new):
+                raise ValueError(f"label hash {h:#x} of {key} is taken")
+        if rid in known_ids or not rid:
+            raise ValueError(f"row id of {key} is taken")
+        known_ids.add(rid)
+        new += [(th, text_ok(title)), (dh, text_ok(desc))]
+        rec_at = TITLES + 80 * n
+        value = VALUES + 4 * slot
+        records.append((rec_at, title_record(SECTIONS[sec][0], SECTIONS[sec][2], th, dh, order, maxv)))
+        defines.append((f"#define OWNTOG_TITLE_{slot} ", f"{rec_at + 0x10:X}"))
+        defines.append((f"#define OWNTOG_VAL_{slot} ", f"{value:X}"))
+        objects.append((key, value, rec_at, maxv))
+    if len({r[0] for r in ROWS}) != len(ROWS) or min(r[0] for r in ROWS) <= 22 or VALUES + 4 * (max(r[0] for r in ROWS) + 1) > 0xE6E3E00:
+        raise ValueError("row slots must be unique, above the inert slots 21 and 22, and end before 0xE6E3E00")
+
+    # every label a visible row shows is in the list, and no two rows of a section share a priority
+    have = {h for h, _ in new}
+    seen = set()
+    shown = [struct.unpack("<20I", mem.rd(mem.q(o + 0x60) - BASE, 80)) for o in rows_old] + \
+            [struct.unpack("<20I", r) for _, r in records]
+    for w in shown:
+        if not {w[2], w[4], w[5]} <= have:
+            raise ValueError(f"row {w[4]:#x} shows a label that is not in the list")
+        if (w[2], w[9]) in seen:
+            raise ValueError(f"row {w[4]:#x}: two rows of one section share priority {w[9]:#x}")
+        seen.add((w[2], w[9]))
+
+    area = label_area(new, vtable)
+    obj_at = (LABELS + len(area) + 0x3F) & ~0x3F
+    for i, (key, value, rec_at, maxv) in enumerate(objects):
+        at = obj_at + 104 * i
+        data[at] = row_object(at, value, rec_at, maxv != 0, game_vt, joaat(key + "_row"))
+        pointers.append(BASE + at)
+    end = obj_at + 104 * len(objects)
+    if TITLES + 80 * len(ROWS) > 0xE8056D0 or ROW_LIST + 8 * (len(pointers) + 1) > 0xE806040 or end > TAB_END:
+        raise ValueError(f"tab data does not fit (titles to {TITLES + 80 * len(ROWS):#x}, list to "
+                         f"{ROW_LIST + 8 * (len(pointers) + 1):#x}, objects to {end:#x}, reserved to {TAB_END:#x})")
+
+    for a in OLD_LABELS + (OLD_LIST,):
+        del data[a]
+    for o in range(0, len(area), CHUNK):
+        data[LABELS + o] = area[o:o + CHUNK]
+    for at, rec in records:
+        data[at] = rec
+    data[ROW_LIST] = bytearray(struct.pack(f"<{len(pointers) + 1}Q", *pointers, 0))
+    return defines
+
+
+def row_cave_bytes(old):
+    """The row-add cave with its row list pointer moved to ROW_LIST. old: the cave's bytes from patches.h."""
+    b = bytearray(old)
+    if b[6:9] != b"\x48\x8d\x1d":
+        raise ValueError("row-add cave: lea rbx not at +6")
+    struct.pack_into("<i", b, 9, ROW_LIST - (ROW_CAVE + 13))
+    return b
+
+
+def row_list_target(cave):
+    return ROW_CAVE + 13 + struct.unpack_from("<i", cave, 9)[0]

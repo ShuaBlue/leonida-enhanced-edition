@@ -91,9 +91,8 @@ int main(void) {
     expect("vehicle changed between two polls, silent 2 s", run(8, 0, NULL), RS_NONE);
 
     fresh();
-    p.tuned = 1;                                   /* passenger: the wheel was left on Custom in this vehicle */
-    run(4, 1, NULL);
-    expect("passenger seat, plays then silent 1.25 s", run(5, 0, NULL), RS_START);
+    for (int i = 0; i < 4; i++) { p.now += 250; p.hits += 10; rs_step(&s, &p, &kind); }   /* calls, but no music taken */
+    expect("player calls with no music taken, then silent 2 s", run(8, 0, NULL), RS_NONE);
 
     fresh();
     int starts = 0;

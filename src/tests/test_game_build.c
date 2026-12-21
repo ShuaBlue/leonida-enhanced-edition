@@ -60,7 +60,7 @@ static void check_shared(void) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
         if (g->l == g_names) {
-            assert(g->n == 65);
+            assert(g->n == 106);
             for (int j = 0; j < g->n; ++j)
                 for (size_t k = 0; k < COUNT(world_rows); ++k)
                     assert(g->l[j].rva != world_rows[k].rva);
@@ -70,7 +70,7 @@ static void check_shared(void) {
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1);
     total += COUNT(gCFS);
-    assert(total == 96 && reserved == 79);
+    assert(total == 137 && reserved == 120);
     assert(COUNT(world_rows) == 15);
     for (size_t i = 0; i < COUNT(world_rows); ++i) {
         struct pline row = world_rows[i];

@@ -228,6 +228,34 @@ static void rf_reset(void) {
     memset(&g_rf_key, 0, sizeof g_rf_key);
     g_rf_at = g_rf_review = g_rf_reported = 0;
 }
+/* The cloud pointers rain_tick changed in this game, with what they held before, so that the LEONIDA row can switch
+   Rain Fix off live (rf_undo). Cleared at each game start (game_loop). */
+static struct rf_undo { uint64_t at, orig, ours; } g_rf_undo[RF_MAXT];
+static unsigned g_rf_nundo;
+static void rf_undo_note(uint64_t at, uint64_t orig, uint64_t ours) {
+    for (unsigned i = 0; i < g_rf_nundo; i++)
+        if (g_rf_undo[i].at == at) { g_rf_undo[i].ours = ours; return; }   /* again after a save load: same original */
+    if (g_rf_nundo < RF_MAXT) g_rf_undo[g_rf_nundo++] = (struct rf_undo){at, orig, ours};
+}
+/* Each cloud pointer that still holds our redirect gets its own value back; one a save load already refilled with
+   the game's value is left alone. 0 = nothing failed. rain_tick plans from scratch if the fix goes on again. */
+static int rf_undo(void) {
+    int back = 0, gone = 0, failed = 0;
+    if (!g_rf_nundo) lg("Rain fix: off: nothing to put back from this payload run (any redirects an earlier run made stay "
+                        "until the next game start)");
+    for (unsigned i = 0; i < g_rf_nundo; i++) {
+        uint64_t cur = 0, chk = 0;
+        if (cf_prd(NULL, g_rf_undo[i].at, &cur, 8)) { failed++; continue; }
+        if (cur != g_rf_undo[i].ours) { gone++; continue; }
+        if (cf_pwr(NULL, g_rf_undo[i].at, &g_rf_undo[i].orig, 8) || cf_prd(NULL, g_rf_undo[i].at, &chk, 8) ||
+            chk != g_rf_undo[i].orig) { failed++; continue; }
+        back++;
+    }
+    if (g_rf_nundo) lg("Rain fix: off: %d cloud records put back, %d already the game's, %d failed", back, gone, failed);
+    g_rf_nundo = 0;
+    rf_reset();
+    return failed ? -1 : 0;
+}
 
 static int rf_tables(struct rf_key *k) {
     memset(k, 0, sizeof *k);
@@ -356,6 +384,7 @@ static void rain_tick(void) {
             failed++;
             continue;
         }
+        rf_undo_note(at + 0x28, cur.cloud, to);
         t[i].cloud = to;
         changed++;
     }

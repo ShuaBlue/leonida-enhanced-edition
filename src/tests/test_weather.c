@@ -307,6 +307,13 @@ static void rain(void) {
     timestamp += 5000;
     rain_tick();
     assert(writes == (WEATHER_OBSERVE ? 0 : 3));
+    /* switched off live: a redirect the game refilled stays, ours goes back */
+    u64(0x4000 + 3 * sizeof *t + 0x28, 0x52e0);
+    assert(!rf_undo());
+    assert(writes == (WEATHER_OBSERVE ? 0 : 4));
+    assert(!cf_prd(NULL, 0x4000, t, sizeof t));
+    assert(t[2].cloud == 0x52e0 && t[3].cloud == 0x52e0 && t[4].cloud == 0x52e0);
+    assert(!rf_undo() && writes == (WEATHER_OBSERVE ? 0 : 4));   /* nothing left to put back */
 }
 int main(void) {
     decisions();

@@ -20,9 +20,11 @@ features requiring it disabled.
 
 * Check weather and rain in the unmodified game before deciding whether to
   carry either fix forward.
-* The settings tab has 23 row objects and 72 label keys. The World section
-  is excluded. Its 15 donor edits live only in [the test data](world_rows.h).
-  Confirm the menu objects and value updates in game.
+* The settings tab has a row for every option: 39 rows in eight sections,
+  108 label keys. [tabrows.py](tabrows.py) adds the 19 rows of 2.0.0 to the
+  relocated 1.2.0 data. The World weather and time rows stay excluded. Their
+  15 donor edits live only in [the test data](world_rows.h). Confirm the menu
+  objects and value updates in game.
 * Custom radio has updated station rules and shared player data. The wheel
   callback, asset fields, mixer state and song labels still need live checks.
 * Gyro aim and Smooth steering need camera and vehicle tests. The offline
@@ -60,6 +62,9 @@ numbers belong to that tag. Keep the game files and scan outside this repository
 git show v1.2.0:src/patches.h | python3 -B src/port/layout.py - /path/to/sites.csv --verify src/patches.h
 ```
 
+After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
+puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
+
 The comparison covers 132 candidate rows, six pacing rows and two alternate
 vignette rows. Of those, 129 have original bytes in the target file. The
 remaining 11 expect zero-filled padding at the end of the code segment.
@@ -69,7 +74,7 @@ with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
 The six deferred settings that use the shared block and the colour filter
-have a separate check. Of 96 rows, 17 have file bytes and 79 expect runtime
+have a separate check. Of 137 rows, 17 have file bytes and 120 expect runtime
 storage. For the 15 excluded World rows, 13 compare directly and two check
 zero placeholders for relocated pointers. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
