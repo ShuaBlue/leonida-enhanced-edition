@@ -40,8 +40,8 @@ comes too late.
 | 1080p / 720p | off | Renders at a lower resolution for a steadier frame rate. | Partly |
 | PS5 Pro preset (TAA / PSSR) | off | The base PS5 graphics preset on a PS5 Pro, for more fps. | Not yet |
 | PSSR auto exposure | off | PS5 Pro with PSSR: less sky flashing when driving fast. | Not yet |
-| Weather fix | on | The season follows the story, and weather locks that scripts leave behind are cleared. | Partly |
-| Rain fix | on | Rain days and showers get their rain clouds back. | Partly |
+| Weather fix | on | The season follows your story chapter, and weather that a mission left stuck starts changing again. It does not make rain: that is the Rain fix. | Partly |
+| Rain fix | on | Rain days really rain. Without it the forecast says rain but the sky and roads stay dry, because the season rain types have no rain clouds. | Partly |
 | Close game fix | on | Close Game after loading a save no longer hangs with CE-108255-1. | Yes |
 | Remote Play vibration fix | off | Controller vibration over Remote Play. | Yes |
 | First person | off | R3 + D-pad Right switches first and third person. | Partly |
