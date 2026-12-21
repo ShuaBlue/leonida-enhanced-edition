@@ -11,7 +11,14 @@
  * game's song. The new one takes over when the old one stops, or after HOLD ticks of overlap in a tick the old one
  * has not had yet (else both would carry that tick: a 5 ms click); not at once, because its voice is silent for its
  * first 20 to 50 ms (a gap when it got the music at its start). Players of other sound ids (RIBM: folder stations,
- * live label hop) get the block as before.
+ * live label hop) get the block too, scaled by their own headroom like Custom's.
+ * Every game track has its own level: the game plays each wave player's voice at 10^(-h / 20) times a constant of the
+ * station, h = the wave's headroom in dB (float wp+0xEC; the mixer's wave set-up 0xA3C4D0 stores the stream format's
+ * s16 +0xA in mB times 0.01 there, at 0xA3CD7C). Our block replaces the track's audio but keeps that voice, so Custom's
+ * level stepped at every hidden track change (+3.6, -1.4, +0.7 dB, console 2026-12-21, issue #12). The copy is scaled
+ * by 10^(h / 20), so the voice gives our music the station's constant only (1.014 for Custom); every other gain of the
+ * game (ducks, the radio volume) acts as before. A headroom outside -8..+8 dB (or not a number) counts as 0 dB: a wrong
+ * value can never raise our music by more than 8 dB.
  * Code pages are execute-only: no constants in memory (K() = immediates), the link fails if anything lands in .rodata.
  */
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
@@ -30,7 +37,7 @@ struct RS {                         /* bss 0xE6E2E00 (RVA), 0x50 bytes */
     u32 target;                     /* +0x18 payload: station sound id (station +0x8), 0xFFFF = none */
     u32 clock;                      /* +0x1C cave: last mixer tick */
     float gain;                     /* +0x20 player: volume / 32768 */
-    u32 have;                       /* +0x24 unused */
+    u32 hr;                         /* +0x24 cave: headroom (float dB) of the wave player that last carried RS.target's music */
     u32 lock;                       /* +0x28 cave: malloc done once */
     u32 ver;                        /* +0x2C payload: MAGIC */
     u32 calls, hits, under, allocs; /* +0x30 counters */
@@ -55,6 +62,16 @@ extern volatile struct RO RIOW __attribute__((visibility("hidden")));
 #define HOLD 64u                    /* ticks (0.34 s) a new player renders before it takes over from a live old one */
 
 static inline float K(u32 bits) { float f; __asm__("movd %1, %0" : "=x"(f) : "r"(bits)); return f; }
+
+/* 10^(h / 20) for the headroom's bits hb: e^(16 y) with y = h * ln(10) / 320, as (1 + y + y^2 / 2)^16. At most 0.005 dB
+ * off at +-8 dB, 0.0011 dB within +-5 dB (station tracks seen: -1.6 to +4.6 dB). Outside -8..+8 dB, infinite or not a
+ * number: 1. */
+static inline float hr_gain(u32 hb) {
+    if ((hb & 0x7fffffffu) > 0x41000000u) hb = 0;
+    float y = K(hb) * K(0x3bebc8e3u), one = K(0x3f800000u), p = (y * K(0x3f000000u) + one) * y + one;
+    p *= p; p *= p; p *= p;
+    return p * p;
+}
 
 u8 ri_gen(u8 *wp) {
     u8 r = GENF(wp);
@@ -99,6 +116,7 @@ u8 ri_gen(u8 *wp) {
         s->rpos = rp;
     }
     int silent = 0;                                         /* a second player of RS.target in this tick */
+    u32 hb = *(const u32 *)(wp + 0xEC);                     /* its wave's headroom, float dB */
     if (id == (u16)s->target) {
         volatile struct RO *o = &RIOW;
         u32 key = (u32)(u64)wp, alive = o->key && clk - o->seen <= 1;
@@ -114,17 +132,18 @@ u8 ri_gen(u8 *wp) {
             if (clk - o->since < HOLD || o->seen == clk) silent = 1;    /* the old one had this tick already */
             else { o->prev = o->key; o->pseen = o->seen; o->key = key; o->seen = clk; o->cand = 0; }
         }
+        if (!silent) s->hr = hb;
     }
+    float hg = hr_gain(hb);
     u32 ch = *(const u16 *)(wp + 0x78);
     if (ch > 8) ch = 8;
     for (u32 i = 0; i < ch; i++) {
         u32 slot = *(const u16 *)(wp + 8 + 2 * i);
         if (slot == 0xFFFF) continue;
         const float *c = blk + (ch == 1 ? 512 : (i & 1) * 256);
-        void *out = (void *)(ob + (u64)slot * 0x400);
-        u64 n = 256;
-        if (silent) __asm__ volatile("rep stosl" : "+D"(out), "+c"(n) : "a"(0) : "memory");
-        else __asm__ volatile("rep movsl" : "+D"(out), "+S"(c), "+c"(n) : : "memory");
+        float *out = (float *)(ob + (u64)slot * 0x400);
+        if (silent) { u64 n = 256; __asm__ volatile("rep stosl" : "+D"(out), "+c"(n) : "a"(0) : "memory"); }
+        else for (u32 k = 0; k < 256; k++) out[k] = c[k] * hg;
     }
     s->lastch = ch;
     s->hits++;

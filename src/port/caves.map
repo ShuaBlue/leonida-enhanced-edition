@@ -51,7 +51,7 @@ own    | 0xE802200 | 0xE802230   | Custom radio           |          | next skip
 own    | 0xE802300 | 0xE8023C0   | Custom radio           |          | name capture
 own    | 0xE802400 | 0xE802440   | Custom radio           |          | blank label
 own    | 0xE802480 | 0xE8024C0   | Custom radio           |          | stay
-own    | 0xE802800 | 0xE802C00   | Custom radio           |          | player
+own    | 0xE802600 | 0xE802C00   | Custom radio           |          | player
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap
 own    | 0xE802C80 | 0xE802CA0   | Custom radio           |          | wave player
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | icon selection

@@ -546,7 +546,7 @@ static int gwr(uint64_t va, const void *src, size_t n) { return g_gpid >= 0 && o
 #define RI_NFR    65536u                       /* ring frames */
 #define RI_BLK    0xC00u                       /* the cave's block before the ring data */
 #define RI_HIGH   (48000 * 3 / 10)             /* keep 0.3 s queued in the game */
-struct ri_st { uint64_t mallocfn, ring; uint32_t wpos, rpos, target, clock; float gain; uint32_t have, lock, ver; };
+struct ri_st { uint64_t mallocfn, ring; uint32_t wpos, rpos, target, clock; float gain; uint32_t hr, lock, ver; };
 static uint64_t g_ri_ring;                     /* ring we are writing to (0 = not ready) */
 static uint32_t g_ri_w;                        /* our write position (frames) */
 static uint32_t g_ri_flush;
