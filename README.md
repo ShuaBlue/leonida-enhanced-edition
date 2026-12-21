@@ -41,9 +41,9 @@ comes too late.
 
 | Feature | Default | What it does | Tested |
 |---|---|---|---|
-| 60 FPS | on | Removes the 30 fps cap. | Partly |
+| 60 FPS | on | Removes the 30 fps cap. On a base PS5 at 1440p the game then runs at about 30 to 40 fps (measured); for a steady rate use 40 FPS. | Partly |
 | 40 FPS | off | A steady 40 fps. Needs 120 Hz. Use 60 FPS or 40 FPS, not both. | Yes |
-| 120 Hz | on | Switches the video output to 120 Hz, so 60 fps is paced evenly. The screen must support it. | Partly |
+| 120 Hz | on | Switches the video output to 120 Hz so frames are paced evenly; needed for 40 FPS. The screen must support it. | Partly |
 | 1080p / 720p | off | Renders at a lower resolution for a steadier frame rate. | Partly |
 | PS5 Pro preset (TAA / PSSR) | off | The base PS5 graphics preset on a PS5 Pro, for more fps. | Not yet |
 | PSSR auto exposure | off | PS5 Pro with PSSR: less sky flashing when driving fast. | Not yet |
