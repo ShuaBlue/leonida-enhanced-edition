@@ -29,7 +29,7 @@ comes too late.
 - Set everything in the game: **Settings > LEONIDA**. Every option has a row. Rows that work live switch at once;
   the others say that they apply at the next game start. Your choices are saved in `/data/leonida-ee/settings.txt`,
   so there is no need to edit it. One exception: with Unlock Hidden Settings off the tab is gone from the next start,
-  and only `Unlock hidden settings=1` in settings.txt brings it back.
+  and `Unlock hidden settings=1` in settings.txt (or Custom radio on) brings it back.
 - Custom radio music: `/data/leonida-ee/radio/` (MP3, FLAC, OGG, WAV). Subfolders are playlists, each with an optional
   `cover.png` or `cover.jpg`. A `radio` folder on a USB drive or extended storage works too.
 - Coming from VI-Patch: your settings and music move over by themselves at the first start. `/data/vi-patch/` is kept,

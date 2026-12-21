@@ -520,6 +520,7 @@ static int title_of_pid(pid_t pid, char out[16]) {
     }
     return -1;
 }
+static char g_gtid[16];                        // find_gta: the title ID of the game it found
 static pid_t find_gta(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t sz = 0;
@@ -533,7 +534,7 @@ static pid_t find_gta(void) {
         if (ki->ki_structsize <= 0) break;
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
-        if (!title_of_pid(ki->ki_pid, tid) && game_title_known(tid)) { found = ki->ki_pid; break; }
+        if (!title_of_pid(ki->ki_pid, tid) && game_title_known(tid)) { found = ki->ki_pid; memcpy(g_gtid, tid, 10); break; }
     }
     free(buf);
     return found;
@@ -782,7 +783,7 @@ static int poll_game(void) {
     if (g_gpid < 0 || t - g_gchk > 3.0) {     // (re)find GTA VI every 3 s
         g_gchk = t;
         pid_t p = find_gta();
-        if (p < 0 || p != g_grej) g_grej = -1;
+        if (p != g_grej) g_grej = -1;
         if (p >= 0 && p != g_gpid) {
             g_gcand = p;
             enum game_build b = p == g_grej ? GAME_MISMATCH : game_build_check(0x400000, gcrd);
@@ -793,7 +794,7 @@ static int poll_game(void) {
             g_gpid = p;
             g_inveh = -1;
             g_gbase = 0x400000;
-            if (p >= 0) L("game: GTA VI pid %d (eboot base 0x400000, as in every payload log)", (int)p);
+            if (p >= 0) L("game: GTA VI %s pid %d (eboot base 0x400000, as in every payload log; code checked)", g_gtid, (int)p);
             else L("game: GTA VI not running");
         }
     }

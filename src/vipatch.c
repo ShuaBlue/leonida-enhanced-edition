@@ -104,7 +104,7 @@ static pid_t find_gta(void) {
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
         if (!title_of(ki->ki_pid, tid) && game_title_known(tid)) {
-            found = ki->ki_pid; g_gta_start = ki->ki_start; memcpy(g_gta_title, tid, sizeof g_gta_title); break;
+            found = ki->ki_pid; g_gta_start = ki->ki_start; memcpy(g_gta_title, tid, 10); break;
         }
     }
     free(buf);
@@ -3624,7 +3624,7 @@ static void own_tick(void) {
         }
         if (st != S_ORIG || (g->l == gSS ? ss_apply() : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
-            if (g->l == g_names && g_own) tab_why = "another mod changed its memory";
+            if (g->l == g_names && g_own) tab_why = st == S_MIXED ? "another mod changed its memory" : "its memory could not be read or written";
             bad++; continue;
         }
         if (g->l == g_names) g_tab_ready = 1;

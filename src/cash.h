@@ -22,7 +22,8 @@
 /* hq-cash-control (read at 3fc2822, its 1.1.7) has no 01.003.001 build: every address in it is 01.002.001's, so no
    fixed address of its state can be checked here. From 1.1.3 on it keeps that state (magic "CASH" at +0) in its own
    memory block and points scePadReadState's GOT slot at its pad hook, block +0x100. ca_hq_running follows that layout:
-   it reads only through the pointer found in our GOT slot, never a fixed game address. */
+   it reads only through the pointer found in our GOT slot, never a fixed game address. It looks one hook deep: with
+   another mod's hook in front of HQ's it is not seen (the README says not to run the two together). */
 #define CA_HQ_MAGIC 0x48534143u
 #define CA_HQ_HOOK  0x100u                /* its pad hook's offset in its block (CASH_OWN_PAD_OFF) */
 /* Script heap moved. The controller and step widget fields were read on the console with 01.003.001 (rounds 1 to 3). */
