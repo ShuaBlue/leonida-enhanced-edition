@@ -209,18 +209,13 @@ static uint64_t identify_game(pid_t pid) {
 #define CFG DIR_ "/settings.txt"
 /* the comment lines at the top of settings.txt (also put in place of VI-Patch's when its file is taken over) */
 static const char CFG_HEAD[] =
-    "# Leonida Enhanced Edition " VERSION ": 1 = on, 0 = off. Edit over FTP; it is read again\n"
-    "# every time GTA VI starts (the payload stays running until the console is turned off).\n"
-    "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
+    "# Leonida Enhanced Edition " VERSION " for GTA VI " GAME_VERSION ": 1 = on, 0 = off.\n"
+    "# Set everything in the game: Settings > LEONIDA has a row for every option, and a change there is saved here,\n"
+    "# so there is no need to edit this file. It is read every time GTA VI starts.\n"
     "# 40 FPS needs 120 Hz output (the 120 Hz switch does it); without it 40 FPS is left out.\n"
     "# Use 60 FPS OR 40 FPS, not both.\n"
-    "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
     "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
-    "# Every option below is also a row in Settings > LEONIDA, and a change there is saved here.\n"
-    "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
-    "# No criminal profile: crimes no longer lower your criminal profile; it stays at Professional.\n"
-    "# Allow recording everywhere: the game never pauses PS5 recording or blocks screenshots (no \"blocked scene\").\n"
-    "# PSSR auto exposure: PS5 Pro with PSSR only, reduces the sky flashing when you drive fast.\n\n";
+    "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n\n";
 /* features VI-Patch had and Leonida Enhanced dropped: their lines stay in settings.txt and are ignored */
 static const char *const DROPPED[] = { "No clothing", "Mandy replaces Lucia", "Vicky replaces Lucia", "Weather fix Classic",
                                        "Uncensored", "Gore dead bodies", "Explosion dismemberment" };
