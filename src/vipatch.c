@@ -35,7 +35,6 @@
 
 #define VERSION   "2.0.0"
 #define DIR_      "/data/leonida-ee"
-#define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
 #define FPS       60
 
@@ -93,6 +92,7 @@ static int64_t now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 static struct timeval g_gta_start;   /* find_gta: the kernel's start time (ki_start, wall clock) of the game it found */
+static char g_gta_title[16];         /* find_gta: its title ID (game_titles in game_build.h; identify_game checks the code) */
 static pid_t find_gta(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t sz = 0; uint8_t *buf, *p; pid_t found = -1; char tid[16];
@@ -103,7 +103,9 @@ static pid_t find_gta(void) {
         if (ki->ki_structsize <= 0) break;
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
-        if (!title_of(ki->ki_pid, tid) && !strcmp(tid, TITLE)) { found = ki->ki_pid; g_gta_start = ki->ki_start; break; }
+        if (!title_of(ki->ki_pid, tid) && game_title_known(tid)) {
+            found = ki->ki_pid; g_gta_start = ki->ki_start; memcpy(g_gta_title, tid, sizeof g_gta_title); break;
+        }
     }
     free(buf);
     return found;
@@ -184,7 +186,8 @@ static int game_read(uint64_t va, void *buf, size_t len) {
 }
 
 /* Called for every launch, including a payload restart. Wait for readable
-   text without stopping the game. A mismatch is final for this launch. */
+   text without stopping the game. A mismatch is final for this launch, and nothing is written to that game: the
+   player is told once, and on PPSA38500 pointed at 1.2.0 (its 01.002.001 build). */
 static uint64_t identify_game(pid_t pid) {
     enum game_build result = GAME_UNREADABLE;
     for (int i = 0; i < 4000; i++) {
@@ -192,7 +195,8 @@ static uint64_t identify_game(pid_t pid) {
         if (base && (g_cr3 = proc_cr3(pid))) {
             result = game_build_check(base, game_read);
             if (result == GAME_MATCH) {
-                lg("GTA VI " GAME_VERSION " pid %d base 0x%llx", pid, (unsigned long long)base);
+                lg("GTA VI %s " GAME_VERSION " pid %d base 0x%llx (title ID accepted: its code matches)", g_gta_title, pid,
+                   (unsigned long long)base);
                 return base;
             }
             if (result == GAME_MISMATCH) break;
@@ -200,8 +204,16 @@ static uint64_t identify_game(pid_t pid) {
         if (i % 20 == 0 && find_gta() != pid) return 0;
         usleep(5000);
     }
-    lg("GTA VI pid %d skipped (%s, expected " GAME_VERSION ")", pid,
+    lg("GTA VI %s pid %d skipped (%s, expected " GAME_VERSION ")", g_gta_title, pid,
        result == GAME_MISMATCH ? "different executable" : "executable unreadable");
+    if (result != GAME_MISMATCH)
+        notify("could not read the code of this GTA VI, so nothing was changed (see payload.log).");
+    else if (!strcmp(g_gta_title, "PPSA38500"))
+        notify("this GTA VI is not version " GAME_VERSION ", or another mod changed its code: nothing was changed. "
+               "Leonida " VERSION " is for GTA VI " GAME_VERSION ". On 01.002.001 use Leonida 1.2.0.");
+    else
+        notify("this GTA VI (%s) does not have the " GAME_VERSION " code, or another mod changed it: nothing was "
+               "changed. Leonida " VERSION " is for GTA VI " GAME_VERSION " only.", g_gta_title);
     return 0;
 }
 
@@ -1637,7 +1649,12 @@ static void rc_tick(void) {
         if (ri_wanted() && g_ri_fail_count && obj == g_ri_fail_obj && count == g_ri_fail_count && wheel == g_ri_fail_wheel)
             return;                          /* the list a setup already failed on: wait until it changes */
         if (++g_rc_stable < 10) return;
-        if (!music_present()) { lg("Radio: no music, Custom station not added"); g_rc_state = -1; return; }
+        if (!music_present()) {
+            lg("Radio: no music, Custom station not added");
+            notify("Custom radio: no music found. Put MP3, FLAC, OGG or WAV files in " RADIO_DIR " (or a radio folder on "
+                   "USB or extended storage), then start GTA VI again.");
+            g_rc_state = -1; return;
+        }
         if (ri_wanted()) {
             lg("Radio: radio list stable (%u / %u): inject mode, hidden station unlock (no clone)", count, wheel);
             int ru = ri_unlock(obj);
@@ -3249,7 +3266,7 @@ static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime acro
     for (struct dirent *u; (u = readdir(home));) {
         char dir[160], path[320];
         if (u->d_name[0] == '.') continue;
-        snprintf(dir, sizeof dir, "/user/home/%s/savedata_prospero/" TITLE, u->d_name);
+        snprintf(dir, sizeof dir, "/user/home/%s/savedata_prospero/%s", u->d_name, g_gta_title);
         DIR *d = opendir(dir);
         if (!d) continue;
         for (struct dirent *e; (e = readdir(d));) {
@@ -3263,8 +3280,8 @@ static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime acro
     closedir(home);
     return newest;
 }
-/* 01.002.001 XML addresses cannot establish ownership on this build.
-   Require original bytes or this build's exact bytes, as for other groups. */
+/* Smooth steering: the stick store site must hold the original bytes or ours; anything else (another mod's hook) is
+   left alone, as for other groups. */
 static int ss_apply(void) {
     uint8_t j[5], o[5], c[5];
     if (lines_write(&gSS[0], 1, 1)) { lg("Smooth steering: cave write at rva %x FAILED", gSS[0].rva); return -1; }
@@ -3551,13 +3568,16 @@ static void own_tick(void) {
     }
     if (r < 0) { lg("Own block: not made after %d tries: mods in the block are off this game", OWN_TRIES); r = 0; }
     g_own_pending = 0; g_own_last_n = -1;
-    int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0;
+    int ng = sizeof GROUPS / sizeof GROUPS[0], ok = 0, bad = 0, tab_on = 0;
+    const char *tab_why = NULL;                         /* the LEONIDA tab was wanted and left out: why, for the note */
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (own_gone(g_pid)) return;                    /* game closed: never write through its page tables */
         if (!g_on[i] || !in_own(g)) continue;
+        if (g->l == g_names) tab_on = 1;
         if (g->l == g_names && (!g_own || g_base != 0x400000)) {
             lg("LEONIDA tab skipped (requires its own block and eboot base 0x400000)");
+            if (g_own) tab_why = "the game is loaded at an unusual address";
             bad++; continue;
         }
         if (g->l == gCA) {
@@ -3584,8 +3604,12 @@ static void own_tick(void) {
         }
         if (g->l == g_names && st == S_ORIG) {
             uint32_t at = 0; uint8_t byte = 0;
-            if (tab_area(g_base, &at, &byte)) {
+            int ta = tab_area(g_base, &at, &byte);
+            if (ta) {
                 lg("LEONIDA tab skipped (unreadable or occupied, rva %x byte %02x)", at, byte);
+                tab_why = ta < 0 ? "its memory could not be read"
+                        : ta == 2 ? "an older VI-Patch or Leonida tab is in this game. Restart GTA VI to get this one"
+                        : "another mod uses its memory";
                 bad++; continue;
             }
         }
@@ -3598,14 +3622,22 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : apply_group(g_base, g))) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : apply_group(g_base, g))) {
+            lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
+            if (g->l == g_names && g_own) tab_why = "another mod changed its memory";
+            bad++; continue;
+        }
         if (g->l == g_names) g_tab_ready = 1;
         if (g->l == gCRG) g_stations_ready = 1;
         lg("%s: applied (own memory block)", g->name); ok++;
     }
     if (g_stations_ready && radio_wanted()) player_restart();   /* the station, playback and controls need no tab */
     if (ok) { memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); }   /* LEONIDA rows show the new state */
-    if (!g_own) notify("own memory block failed (see payload.log): the mods that use it are off this game.");
+    if (!g_own && tab_on) notify("LEONIDA tab not available this game: its memory block could not be made, so the mods "
+                                 "that use the block are off too (see payload.log).");
+    else if (!g_own) notify("own memory block failed (see payload.log): the mods that use it are off this game.");
+    else if (tab_why) notify("LEONIDA tab not available this game: %s.%s", tab_why,
+                             bad > 1 ? " Some other patches could not be added either (see payload.log)." : "");
     else if (bad) notify("%d patches could not be added (see payload.log)", bad);
 }
 static void fov_tick(void) {

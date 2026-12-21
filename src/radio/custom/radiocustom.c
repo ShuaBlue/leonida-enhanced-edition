@@ -20,9 +20,9 @@
 #include <sys/user.h>
 #include <ps5/kernel.h>
 #include "../game_data.h"
+#include "../../game_build.h"
 
 #define DIR_     "/data/leonida-ee/radio"
-#define TITLE    "PPSA38500"
 #define ST_SIZE  0x670u
 #define AS_OFF   RADIO_ASSET_OFF
 #define AS_MAX   RADIO_ASSET_SIZE
@@ -67,7 +67,7 @@ static pid_t find_gta(void) {
         if (ki->ki_structsize <= 0) break;
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
-        if (!title_of(ki->ki_pid, tid) && !strcmp(tid, TITLE)) { found = ki->ki_pid; break; }
+        if (!title_of(ki->ki_pid, tid) && game_title_known(tid)) { found = ki->ki_pid; break; }
     }
     free(buf); return found;
 }
@@ -673,6 +673,7 @@ int main(void) {
     }
     g_pid = find_gta(); uint64_t base = g_pid > 0 ? eboot_base(g_pid) : 0;
     if (g_pid <= 0 || !base) { note("Custom: GTA VI is not running"); return 1; }
+    if (game_build_check(base, rd) != GAME_MATCH) { lg("GTA VI pid %d: not the " GAME_VERSION " code, left alone", g_pid); return 1; }
     lg("GTA VI pid %d base %llx", g_pid, (unsigned long long)base);
     int r = !strcmp(mode, "add") ? do_add(base) : !strcmp(mode, "undo") ? do_undo(base) :
             !strcmp(mode, "dump") ? do_dump(base) : !strcmp(mode, "emit") ? do_emit(base, (int)a1) :

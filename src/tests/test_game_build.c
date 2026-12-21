@@ -7,7 +7,7 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 static const uint64_t base = 0x400000;
-static size_t reads, fail_at, corrupt_at;
+static size_t reads, fail_at, corrupt_at, zero_at;
 static FILE *image;
 
 /* Local mode takes the new and old ELF extracts, in that order. The target
@@ -132,13 +132,16 @@ static int read_bytes(uint64_t va, void *dst, size_t n) {
         memcpy(dst, game_signatures[i].bytes, n);
     }
     if (i == corrupt_at) ((uint8_t *)dst)[n - 1] ^= 1;
+    if (i == zero_at) memset(dst, 0, n);
     return 0;
 }
 
 int main(int argc, char **argv) {
     const size_t count = COUNT(game_signatures);
     check_port();
-    fail_at = corrupt_at = count;
+    fail_at = corrupt_at = zero_at = count;
+    assert(game_title_known("PPSA38500") && game_title_known("PPSA01547") && game_title_known("PPSA29660"));
+    assert(!game_title_known("PPSA3850") && !game_title_known("CUSA38500") && !game_title_known(""));
     assert(game_build_check(0, read_bytes) == GAME_UNREADABLE && reads == 0);
     assert(game_build_check(base, read_bytes) == GAME_MATCH && reads == count);
     for (size_t i = 0; i < count; i++) {
@@ -150,6 +153,10 @@ int main(int argc, char **argv) {
         corrupt_at = i;
         assert(game_build_check(base, read_bytes) == GAME_MISMATCH && reads == i + 1);
         corrupt_at = count;
+        reads = 0;
+        zero_at = i;   /* an all-zero window is a page not loaded yet: retried, never a mismatch */
+        assert(game_build_check(base, read_bytes) == GAME_UNREADABLE && reads == i + 1);
+        zero_at = count;
     }
     assert(argc == 1 || argc == 3);
     for (int i = 1; i < argc; i++) {

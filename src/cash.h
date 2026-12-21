@@ -19,9 +19,13 @@
 #define CA_CAVE    0xE803900u            /* asm/cash_pad.asm, 254 B (gCA in patches.h) */
 #define CA_ST      0xE803A00u            /* hook state, struct ca_st */
 #define CA_GOT     0xA346878u            /* GOT slot of scePadReadState (gta6re/atlas/imports.csv) */
-#define CA_HQ      0xE7C5C00u            /* caves:ignore: hq-cash-control's state block, only read (magic "CASH") */
+/* hq-cash-control (read at 3fc2822, its 1.1.7) has no 01.003.001 build: every address in it is 01.002.001's, so no
+   fixed address of its state can be checked here. From 1.1.3 on it keeps that state (magic "CASH" at +0) in its own
+   memory block and points scePadReadState's GOT slot at its pad hook, block +0x100. ca_hq_running follows that layout:
+   it reads only through the pointer found in our GOT slot, never a fixed game address. */
 #define CA_HQ_MAGIC 0x48534143u
-/* Script heap moved. The 01.002.001 VM instance layout and external mod state are unverified. */
+#define CA_HQ_HOOK  0x100u                /* its pad hook's offset in its block (CASH_OWN_PAD_OFF) */
+/* Script heap moved. The controller and step widget fields were read on the console with 01.003.001 (rounds 1 to 3). */
 #define CA_HEAP_PTR 0xE6E1AD0u           /* caves:ignore: the game's u64 script heap pointer, below the bss tail */
 #define CA_HEAP_SZ  0xE6E1B08u           /* caves:ignore: its size (default 0xD00000) */
 #define CA_MOD_VA   0x080414000000ull    /* the UI bytecode module where it usually is */
@@ -81,16 +85,17 @@ static int ca_cls_is(uint64_t cls, const uint64_t h[2]) {
     uint64_t c[2];
     return cls && !ca_rd(cls + 0x10, c, 16) && c[0] == h[0] && c[1] == h[1];
 }
-static int ca_hq_running(void) {
-    uint32_t m = 0;
-    return !ca_rd(g_base + CA_HQ, &m, 4) && m == CA_HQ_MAGIC;
+static int ca_hq_running(void) {          /* the GOT slot holds hq-cash-control's hook (see CA_HQ_HOOK) */
+    uint64_t slot = 0; uint32_t m = 0;
+    if (ca_rd(g_base + CA_GOT, &slot, 8) || slot < CA_HQ_HOOK || slot == g_base + CA_CAVE) return 0;
+    return !ca_rd(slot - CA_HQ_HOOK, &m, 4) && m == CA_HQ_MAGIC;
 }
 
 /* ---- hook: put the cave in, then point the GOT slot at it (game stopped, read back).
    0 = in, 1 = already in (payload restart), 2 = hq-cash-control has the pad hook (we stay out), -1 = failed */
 static int ca_apply(void) {
     uint64_t cave = g_base + CA_CAVE, slot = 0, real = 0, chk = 0; uint32_t h = 0;
-    if (ca_hq_running()) { g_ca.hq = 1; return 2; }   /* its magic "CASH" at rva 0xE7C5C00 (also logged by own_tick) */
+    if (ca_hq_running()) { g_ca.hq = 1; return 2; }   /* its hook in the GOT slot (also logged by own_tick) */
     if (!kernel_dynlib_handle(g_pid, "libScePad.sprx", &h) && h) {
         intptr_t r = kernel_dynlib_dlsym(g_pid, h, "scePadReadState");
         if (r > 0) real = (uint64_t)r;

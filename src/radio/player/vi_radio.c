@@ -27,6 +27,7 @@
 #include "resample.h"                           /* band-limited resampler (lowbit, PR #173) */
 #include "../svc/vr_inject.h"
 #include "onion/proc_dmap.h"
+#include "../../game_build.h"                    /* title IDs and the code check the payload uses */
 
 #define DIR_      "/data/leonida-ee/radio"
 #define LOCK_PORT 9118
@@ -495,7 +496,6 @@ static int poll_cmd(void) {
 }
 
 // ---------------- the game: "in a vehicle" (GTA VI PPSA38500 v01.003.001) ----------------
-#define TITLE        "PPSA38500"
 // The vehicle lookup at 0x6A10D4A calls 0x106D0. Live field validation is pending.
 #define RVA_ECS_STR  0xDC0927Cu   // u32 component slots per entity
 #define RVA_ECS_WRD  0xDC09288u   // u16 component index per (entity, slot)
@@ -533,12 +533,16 @@ static pid_t find_gta(void) {
         if (ki->ki_structsize <= 0) break;
         p += ki->ki_structsize;
         if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
-        if (!title_of_pid(ki->ki_pid, tid) && !strcmp(tid, TITLE)) { found = ki->ki_pid; break; }
+        if (!title_of_pid(ki->ki_pid, tid) && game_title_known(tid)) { found = ki->ki_pid; break; }
     }
     free(buf);
     return found;
 }
 static int grd(uint64_t va, void *dst, size_t n) { return g_gpid >= 0 && onion_proc_copyout(g_gpid, va, dst, n) == 0; }
+/* A game is written to only once its code is the one the payload checks (game_build.h), at the base the player
+   uses: a game of another build or with another layout is left alone, as the payload leaves it. */
+static pid_t g_gcand, g_grej = -1;             // pid being checked; pid refused (its code differs)
+static int gcrd(uint64_t va, void *dst, size_t n) { return onion_proc_copyout(g_gcand, va, dst, n) ? -1 : 0; }
 static int gwr(uint64_t va, const void *src, size_t n) { return g_gpid >= 0 && onion_proc_copyin(g_gpid, va, src, n) == 0; }
 
 // ---------------- radio ring and shared player state ----------------
@@ -778,6 +782,13 @@ static int poll_game(void) {
     if (g_gpid < 0 || t - g_gchk > 3.0) {     // (re)find GTA VI every 3 s
         g_gchk = t;
         pid_t p = find_gta();
+        if (p < 0 || p != g_grej) g_grej = -1;
+        if (p >= 0 && p != g_gpid) {
+            g_gcand = p;
+            enum game_build b = p == g_grej ? GAME_MISMATCH : game_build_check(0x400000, gcrd);
+            if (b == GAME_MISMATCH && p != g_grej) { L("game: pid %d left alone: not the " GAME_VERSION " code at 0x400000", (int)p); g_grej = p; }
+            if (b != GAME_MATCH) p = -1;       // unreadable: checked again at the next poll
+        }
         if (p != g_gpid) {
             g_gpid = p;
             g_inveh = -1;

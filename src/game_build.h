@@ -9,6 +9,16 @@
    This is the class RVA. The old 0xA7B7D20 was an absolute address. */
 #define GAME_TEXT_VTABLE 0xA313E10u
 
+/* GTA VI title IDs the code check is run on. Tested on PPSA38500. PPSA01547 (EU and worldwide) and PPSA29660 (Japan)
+   are reported to run the same 01.003.001 program: they are taken only when every window below matches exactly, so
+   any other program is refused as another build is. */
+static const char *const game_titles[] = { "PPSA38500", "PPSA01547", "PPSA29660" };
+static int game_title_known(const char *tid) {
+    for (size_t i = 0; i < sizeof game_titles / sizeof game_titles[0]; i++)
+        if (!strcmp(tid, game_titles[i])) return 1;
+    return 0;
+}
+
 /* PPSA38500 has the same title ID on both builds. These unpatched text
    windows are at the entry path, weather update and profile update. Their
    relative operands are stable across load bases. Never use a patch site
@@ -29,6 +39,9 @@ static enum game_build game_build_check(uint64_t base, int (*read_bytes)(uint64_
     if (!base) return GAME_UNREADABLE;
     for (size_t i = 0; i < sizeof game_signatures / sizeof game_signatures[0]; i++) {
         if (read_bytes(base + game_signatures[i].rva, buf, sizeof buf)) return GAME_UNREADABLE;
+        size_t z = 0;
+        while (z < sizeof buf && !buf[z]) z++;
+        if (z == sizeof buf) return GAME_UNREADABLE;   /* a page not filled in yet: try again, never a verdict */
         if (memcmp(buf, game_signatures[i].bytes, sizeof buf)) return GAME_MISMATCH;
     }
     return GAME_MATCH;
