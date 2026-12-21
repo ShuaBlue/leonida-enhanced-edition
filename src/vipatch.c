@@ -618,14 +618,15 @@ static int row_here(uint32_t rva, uint32_t key) { uint32_t w = 0; return !phys_r
 static uint32_t joaat_l(const char *s) { uint32_t h = 0; for (; *s; s++) { h += (uint8_t)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
 
 /* ---- LEONIDA tab ON/OFF rows (own rows, OWNTAB.md W3): value byte in our bss, the game never saves it.
-   First sight: the row shows the patch's current state (settings.txt). Then a change of the row switches the patch live,
-   with live-safe writes: No Vignette = one byte per site (je -> jo, same target), No Dark Edges = load addresses only. */
+   First sight: the row shows the patch's current state (settings.txt). Then a change of the row switches the patch live
+   with live_write (caves first; sites with the game stopped; off puts back only the sites, so a cave the game may be in
+   stays): No Vignette = one byte per site (je -> jo, same target), No Dark Edges = load addresses only. */
 struct vtog { uint32_t title_rva; const char *key; uint32_t val_rva; const struct pline *l; int n; const struct pline *alt; int altn; const char *name; int cfg; };
 static const struct vtog TOG[] = {
     { OWNTOG_TITLE_0, "vip_no_vignette",   OWNTOG_VAL_0, g3, 2, g3_xml, 2, "No Vignette", 0 },
     { OWNTOG_TITLE_1, "vip_no_dark_edges", OWNTOG_VAL_1, gD, 5, NULL, 0, "No Dark Edges", 0 },
     { OWNTOG_TITLE_2, "vip_no_dof",        OWNTOG_VAL_2, g4, 1, NULL, 0, "No depth of field", 0 },
-    { OWNTOG_TITLE_3, "vip_no_lens_flare", OWNTOG_VAL_3, gL, 3, NULL, 0, "No lens flare", 0 },
+    { OWNTOG_TITLE_3, "vip_no_lens_flare", OWNTOG_VAL_3, gL, 2, NULL, 0, "No lens flare", 0 },   /* + the force lines (nb_force) */
     { OWNTOG_TITLE_7, "vip_no_motion_blur", OWNTOG_VAL_7, gMB, 2, NULL, 0, "No Motion Blur", 0 },
     { OWNTOG_TITLE_8, "vip_no_bloom",       OWNTOG_VAL_8, gNB, 2, NULL, 0, "No Bloom", 0 },
     { OWNTOG_TITLE_17, "vip_no_cam_shake",  OWNTOG_VAL_17, gCS, 3, NULL, 0, "No Camera Shake", 0 },
@@ -644,6 +645,51 @@ static int lines_write(const struct pline *l, int n, int on) {
         if (phys_rw(g_base + l[i].rva, b, l[i].n, 1) || phys_rw(g_base + l[i].rva, c, l[i].n, 0) || memcmp(b, c, l[i].n)) return -1;
     }
     return 0;
+}
+/* Live code switches (the LEONIDA rows). A line whose original bytes are all zero is a cave (the eboot's tail padding or the own block),
+   any other line a site in the game's code. On: the caves first (nothing jumps there yet), then the sites. Off: the
+   sites go back to the game's bytes and the caves stay (a thread may still be in one; once the sites are back nothing
+   enters it, and the next game starts without it). The sites are written with the game's threads stopped, as
+   own_site_write does. Only for groups whose every site is one whole game instruction (or its immediate, or the
+   rel32 of a call), so no stopped thread can be left inside a changed instruction; a nop after a jump to a cave is
+   never run, the cave returns past it. src/port/check_live.py checks every line the LEONIDA rows switch this way. */
+static int game_stop(void) {                       /* the game's threads stopped for a code write; 0 = stopped */
+    if (own_gone(g_pid) || kill(g_pid, SIGSTOP)) return -1;
+    usleep(10000);                                 /* a moment for every thread to reach the stop */
+    if (own_gone(g_pid)) { kill(g_pid, SIGCONT); return -1; }   /* closed meanwhile: no write through its page tables */
+    return 0;
+}
+static void game_cont(void) { kill(g_pid, SIGCONT); }   /* after every stop, also when the game is gone */
+static int line_is_cave(const struct pline *l) { for (const char *h = l->orig; *h; h++) if (*h != '0') return 0; return 1; }
+static int live_state(const struct pline *l, int n) {   /* 1 on, 0 off (its caves may stay), -1 neither */
+    int sites = 0, on = 0, off = 0, caves = 1;
+    for (int i = 0; i < n; i++) {
+        int s = lines_state(&l[i], 1);
+        if (s != S_DONE && s != S_ORIG) return -1;
+        if (line_is_cave(&l[i])) { caves &= s == S_DONE; continue; }
+        sites++; on += s == S_DONE; off += s == S_ORIG;
+    }
+    return on == sites && caves ? 1 : off == sites ? 0 : -1;
+}
+static int live_write(const struct pline *l, int n, int on) {
+    int done[16], nd = 0, r = 0;
+    if (n > 16) return -1;
+    for (int i = 0; i < n; i++) {                  /* a line neither ours nor the game's (an older build's bytes): nothing */
+        int s = lines_state(&l[i], 1);
+        if (s != S_DONE && s != S_ORIG) return -1;
+    }
+    for (int i = 0; on && i < n; i++)
+        if (line_is_cave(&l[i]) && lines_state(&l[i], 1) == S_ORIG && lines_write(&l[i], 1, 1)) return -1;
+    if (game_stop()) return -1;
+    for (int k = 0; k < n && !r; k++) {
+        int i = on ? k : n - 1 - k;
+        if (line_is_cave(&l[i]) || lines_state(&l[i], 1) == (on ? S_DONE : S_ORIG)) continue;
+        if (own_gone(g_pid) || lines_write(&l[i], 1, on)) r = -1;
+        else done[nd++] = i;
+    }
+    while (r && nd && !own_gone(g_pid)) lines_write(&l[done[--nd]], 1, !on);   /* failed: the sites done so far go back */
+    game_cont();
+    return r;
 }
 static int cfg_index(const char *name) { for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, name)) return i; return -1; }
 static int nocase_n(const char *a, const char *b, size_t n) {   /* no strncasecmp import on the PS5 */
@@ -673,14 +719,16 @@ static int file_set(const char *path, const char *name, int v) {
     return 0;
 }
 static int cfg_set(const char *name, int v) { return file_set(CFG, name, v); }
-/* No Bloom and No lens flare share gL's line 3 (0x97323F, forces the modifier slot's apply path). It stays in while
-   either of the two is on and goes back only when both are off. */
+/* No Bloom and No lens flare share the force lines gL[2] and gL[3] (0x97323F: the slot strength read from 1.0;
+   0x973250: the branch to the modifier apply path always taken). They stay in while either of the two is on and go
+   back only when both are off. */
+#define NB_FORCE (&gL[2])
 static int nb_force(int want) {
-    const struct pline *f = &gL[2];
-    int fst = lines_state(f, 1);
-    if (want) return fst == S_DONE ? 0 : fst == S_ORIG ? lines_write(f, 1, 1) : -1;
-    int keep = lines_state(gL, 2) == S_DONE || lines_state(gNB, 2) == S_DONE;   /* the other patch still on */
-    return keep || fst == S_ORIG ? 0 : lines_write(f, 1, 0);
+    int fst = live_state(NB_FORCE, 2);
+    if (fst < 0) return -1;                        /* not ours nor the game's (an older build's 23-byte line): left alone */
+    if (want) return fst == 1 ? 0 : live_write(NB_FORCE, 2, 1);
+    int keep = live_state(gL, 2) == 1 || live_state(gNB, 2) == 1;   /* the other patch still on */
+    return keep || fst == 0 ? 0 : live_write(NB_FORCE, 2, 0);
 }
 static void tog_tick(void) {
     for (int i = 0; i < NTOG; i++) {
@@ -707,9 +755,8 @@ static void tog_tick(void) {
             if (!r) notify("%s %s (next start)", t->name, v ? "on" : "off");
             continue;
         }
-        int st = lines_state(t->l, t->n), on = st == S_DONE;
-        if (t->l == gL && st != S_DONE && lines_state(gL, 2) == S_ORIG) st = S_ORIG;          /* only the shared force line is in */
-        if (t->alt && lines_state(t->alt, t->altn) == S_DONE) on = 1;          /* settings.txt form of the patch */
+        int st = live_state(t->l, t->n), on = st == 1;   /* 1 on, 0 off (caves a row left stay), -1 neither */
+        if (t->alt && live_state(t->alt, t->altn) == 1) on = 1;                /* settings.txt form of the patch */
         uint8_t v = 0;
         if (g_tog_last[i] < 0) { v = (uint8_t)on; phys_rw(g_base + t->val_rva, &v, 1, 1); g_tog_last[i] = on; continue; }
         if (phys_rw(g_base + t->val_rva, &v, 1, 0)) continue;
@@ -717,15 +764,19 @@ static void tog_tick(void) {
         if (want == g_tog_last[i]) continue;
         g_tog_last[i] = want;
         if (want == on) continue;
-        int r;
-        if (want && t->l == gNB) r = st == S_ORIG ? (nb_force(1) || lines_write(t->l, t->n, 1)) : -1;   /* force line before the slot call */
-        else if (want && t->l == gL) r = st == S_ORIG ? lines_write(gL, 2, 1) | nb_force(1) : -1;
-        else if (want) r = st == S_ORIG ? lines_write(t->l, t->n, 1) : -1;
-        else if (t->l == gNB && st == S_DONE) r = lines_write(t->l, t->n, 0) | nb_force(0);
-        else if (t->l == gL && st == S_DONE) r = lines_write(gL, 2, 0) | nb_force(0);
-        else if (st == S_DONE) r = lines_write(t->l, t->n, 0);
-        else r = lines_write(t->alt, t->altn, 0);                             /* settings.txt form: back to the originals */
+        int r, shared = t->l == gNB || t->l == gL;
+        if (want && st) r = -1;
+        else if (want && t->l == gNB) {                                     /* force lines before the slot call */
+            r = nb_force(1) || live_write(t->l, t->n, 1);
+            if (r) nb_force(0);                                              /* out again unless No lens flare is on */
+        } else if (want) {
+            r = live_write(t->l, t->n, 1);
+            if (!r && shared && nb_force(1)) { live_write(t->l, t->n, 0); r = -1; }   /* lens lines out again */
+        }
+        else if (st == 1) r = live_write(t->l, t->n, 0) | (shared ? nb_force(0) : 0);
+        else r = live_write(t->alt, t->altn, 0);                              /* settings.txt form: back to the originals */
         lg("%s row: %s%s", t->name, want ? "on" : "off", r ? " (FAILED: bytes not as expected)" : "");
+        if (r) notify("%s: not switched fully (see payload.log); starting GTA again clears it", t->name);
         if (!r) {
             notify("%s %s", t->name, want ? "on" : "off");
             int gi = cfg_index(t->name);                                         /* keep it for the next start too */
@@ -735,8 +786,9 @@ static void tog_tick(void) {
     }
 }
 /* ---- Ultrawide row (0 off, 1 = 21:9, 2 = 32:9), switched live. The aspect is an immediate in the UW cave (two copies);
-   the shared projection hook 0x173A35C is pointed at the UW cave or back at the FOV cave (rel32 only = live safe).
-   Only the first switch-on of a session installs the cave (not running yet) and the 8-byte site 0x97C05C. Off = 16:9 (neutral). */
+   the shared projection hook 0x173A35C is pointed at the UW cave or back at the FOV cave (rel32 only). Only the first
+   switch-on of a session installs the cave (not running yet) and the 8-byte site 0x97C05C (one instruction -> jmp).
+   Off = 16:9 (neutral). Everything after the cave is written with the game stopped. */
 #define UW_CAVE  0x8ECA220u
 #define FOV_HOOK 0x8ECA2C1u
 #define UW_SITE  0x173A35Cu
@@ -757,18 +809,19 @@ static void uw_tick(void) {
     g_uw_last = (int)v;
     if ((int)v == cur) return;
     int r = 0; uint32_t a = UW_ASP[v];
-    if (v) {
-        if (lines_state(&gW21[0], 1) == S_ORIG) r |= lines_write(&gW21[0], 1, 1);          /* cave (not running yet) */
-        r |= phys_rw(g_base + UW_CAVE + 0x11, &a, 4, 1) | phys_rw(g_base + UW_CAVE + 0x3F, &a, 4, 1);
-        if (lines_state(&gW21[2], 1) == S_ORIG) r |= lines_write(&gW21[2], 1, 1);          /* aspect site 0x97C05C, once */
-        if (!to_uw) {
-            if (s[0] == 0xE9) { int32_t nr = rel5(UW_SITE, UW_CAVE); r |= phys_rw(g_base + UW_SITE + 1, &nr, 4, 1); }
-            else r |= lines_write(&gW21[1], 1, 1);
-        }
-    } else {
-        r |= phys_rw(g_base + UW_CAVE + 0x11, &a, 4, 1) | phys_rw(g_base + UW_CAVE + 0x3F, &a, 4, 1);   /* 16:9 = neutral */
-        if (lines_state(gV, 2) == S_DONE) { int32_t nr = rel5(UW_SITE, FOV_HOOK); r |= phys_rw(g_base + UW_SITE + 1, &nr, 4, 1); }
+    if (v && lines_state(&gW21[0], 1) == S_ORIG) r = lines_write(&gW21[0], 1, 1);          /* cave (not running yet) */
+    if (!r && game_stop()) r = -1;                     /* the rest is code the game may be running: written with it stopped */
+    else if (!r) {
+        r |= phys_rw(g_base + UW_CAVE + 0x11, &a, 4, 1) | phys_rw(g_base + UW_CAVE + 0x3F, &a, 4, 1);   /* off: 16:9 = neutral */
+        if (v) {
+            if (lines_state(&gW21[2], 1) == S_ORIG) r |= lines_write(&gW21[2], 1, 1);      /* aspect site 0x97C05C, once */
+            if (!to_uw) {
+                if (s[0] == 0xE9) { int32_t nr = rel5(UW_SITE, UW_CAVE); r |= phys_rw(g_base + UW_SITE + 1, &nr, 4, 1); }
+                else r |= lines_write(&gW21[1], 1, 1);
+            }
+        } else if (lines_state(gV, 2) == S_DONE) { int32_t nr = rel5(UW_SITE, FOV_HOOK); r |= phys_rw(g_base + UW_SITE + 1, &nr, 4, 1); }
         else r |= lines_write(&gW21[1], 1, 0);
+        game_cont();
     }
     static const char *UWN[3] = { "off", "21:9", "32:9" };
     lg("Ultrawide row: %s%s", UWN[v], r ? " (FAILED)" : "");
@@ -3075,7 +3128,7 @@ static void cf_own_sync(int32_t idx, float s) {
     }
     if (g_cf_hook) return;
     int st = lines_state(gCFS, 2);                                     /* S_DONE: left in by an earlier payload run */
-    g_cf_hook = st == S_DONE || (st == S_ORIG && !lines_write(gCFS, 2, 1)) ? 1 : -1;
+    g_cf_hook = st == S_DONE || (st == S_ORIG && !live_write(gCFS, 2, 1)) ? 1 : -1;   /* the site with the game stopped */
     lg("Color filter: apply hook %s", g_cf_hook > 0 ? "in" : "FAILED (bytes not as expected): slot only, as before");
 }
 static void cf_reset(void) {
@@ -3222,41 +3275,6 @@ static int ss_apply(void) {
    now and switches it at once, then keeps settings.txt in step; when the game's state changes otherwise the row
    follows it. notes/ee200-tabrows.md lists which options are live and why the others wait for the next start. */
 
-/* Live code switches. A line whose original bytes are all zero is a cave (the eboot's tail padding or the own block),
-   any other line a site in the game's code. On: the caves first (nothing jumps there yet), then the sites. Off: the
-   sites go back to the game's bytes and the caves stay (a thread may still be in one; once the sites are back nothing
-   enters it, and the next game starts without it). The sites are written with the game's threads stopped, as
-   own_site_write does. Only for groups whose every site is one whole game instruction (or its immediate, or the
-   rel32 of a call), so no stopped thread can be left inside a changed instruction; a nop after a jump to a cave is
-   never run, the cave returns past it. */
-static int line_is_cave(const struct pline *l) { for (const char *h = l->orig; *h; h++) if (*h != '0') return 0; return 1; }
-static int live_state(const struct pline *l, int n) {   /* 1 on, 0 off (its caves may stay), -1 neither */
-    int sites = 0, on = 0, off = 0, caves = 1;
-    for (int i = 0; i < n; i++) {
-        int s = lines_state(&l[i], 1);
-        if (s != S_DONE && s != S_ORIG) return -1;
-        if (line_is_cave(&l[i])) { caves &= s == S_DONE; continue; }
-        sites++; on += s == S_DONE; off += s == S_ORIG;
-    }
-    return on == sites && caves ? 1 : off == sites ? 0 : -1;
-}
-static int live_write(const struct pline *l, int n, int on) {
-    int done[16], nd = 0, r = 0;
-    if (n > 16) return -1;
-    for (int i = 0; on && i < n; i++)
-        if (line_is_cave(&l[i]) && lines_state(&l[i], 1) == S_ORIG && lines_write(&l[i], 1, 1)) return -1;
-    if (own_gone(g_pid) || kill(g_pid, SIGSTOP)) return -1;
-    usleep(10000);                                         /* a moment for every thread to reach the stop */
-    for (int k = 0; k < n && !r; k++) {
-        int i = on ? k : n - 1 - k;
-        if (line_is_cave(&l[i]) || lines_state(&l[i], 1) == (on ? S_DONE : S_ORIG)) continue;
-        if (own_gone(g_pid) || lines_write(&l[i], 1, on)) r = -1;
-        else done[nd++] = i;
-    }
-    while (r && nd && !own_gone(g_pid)) lines_write(&l[done[--nd]], 1, !on);   /* failed: the sites done so far go back */
-    kill(g_pid, SIGCONT);                                  /* always after a stop, also when the game is gone */
-    return r;
-}
 static const struct pgroup *group_named(const char *name) { int i = cfg_index(name); return i < 0 ? NULL : &GROUPS[i]; }
 static int live_get(const char *name) {
     const struct pgroup *g = group_named(name);
@@ -3772,9 +3790,9 @@ static int patch_game(uint64_t base, int n) {
         if (proc_cr3(g_pid) != g_cr3) return -1;
         if (apply_group(base, g)) { skipped++; continue; }
         lg("%s: applied", g->name); ok++;
-        if (g->l == gNB) {                     /* No Bloom alone needs No lens flare's force line (shared) */
-            struct pgroup f = { "", 0, 1, &gL[2] };
-            if (group_state(base, &f) == S_ORIG && !apply_group(base, &f)) lg("No Bloom: force line added");
+        if (g->l == gNB) {                     /* No Bloom alone needs No lens flare's force lines (shared) */
+            struct pgroup f = { "", 0, 2, NB_FORCE };
+            if (group_state(base, &f) == S_ORIG && !apply_group(base, &f)) lg("No Bloom: force lines added");
         }
         if (!strcmp(g->name, "60 FPS")) {   /* game already running: refresh the frame time it computed at 30 */
             uint32_t us = 1000000 / FPS;

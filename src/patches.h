@@ -30,9 +30,10 @@ static const struct pline g3_xml[] = {   /* Alternate whole-instruction form for
   {0x9730cd, 6, "0f84e5040000", "660f1f440000"},
   {0x9730f4, 6, "0f8463020000", "660f1f440000"},
 };
-static const struct pline gMB[] = {   /* motion blur strength loader: strength = 0 (3rd person, first person) */
-  {0x37cf7ef, 5, "e83ce0ffff", "c5f857c090"},
-  {0x37cf932, 5, "e8f9deffff", "c5f857c090"},
+static const struct pline gMB[] = {   /* motion blur strength loader: strength = 0 (3rd person, first person); the call
+                                         becomes vxorps xmm0, xmm0, xmm0 in its 5-byte VEX3 form (one instruction, no nop) */
+  {0x37cf7ef, 5, "e83ce0ffff", "c4e17857c0"},
+  {0x37cf932, 5, "e8f9deffff", "c4e17857c0"},
 };
 static const struct pline gHZK[] = {
     { 0x43581AE, 1, "3c", "78" }, { 0x43581C8, 1, "3d", "79" },
@@ -105,9 +106,9 @@ static const struct pline gCA[] = {
    are written by cf_tick, not part of the lines). Put in by cf_tick, not a vipatch.txt group. */
 static const struct pline gCFS[] = {
   {0xe801100, 108, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "8b05ea00000085c07850803d7b6febfe0175083b056b6febfe753f0fb70da61aebfe39c87322488b0d931aebfe488b3cc14885ff7412c5fa1005b6000000beffffffffe868c604f5803d3d6febfe010f848e2c17f2e9192117f2803d2b6febfe010f844e2c17f2e9072117f2"},
-  {0x973266, 13, "803d1f4ed40c010f84420b0000", "e995dee80d0f1f4400000f1f00"},
+  {0x973266, 7, "803d1f4ed40c01", "e995dee80d9090"},   /* the cmp only: the je after it stays, the cave returns past it */
 };
-static const struct pline gNB[] = {   /* No Bloom shares the modifier slot with No lens flare. vipatch.c handles the force line at 0x97323F. */
+static const struct pline gNB[] = {   /* No Bloom shares the modifier slot with No lens flare. vipatch.c handles the force lines (gL[2], gL[3]). */
   {0x8ecbf00, 90, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "533d2c5e924b7405e8a31898fa0fb715cc6c7e04488b35bd6c7e044885f6743831c94839d173314889cb48c1e304813c1e0f58a145740548ffc1ebe6488b7c1e084885ff7412c5fa1005eacbf500beffffffffe8581898fa5bc3"},
   {0x97420c, 5, "e89f95ed02", "e8ef7c5508"},
 };
@@ -342,11 +343,15 @@ static const struct pline gRPV[] = {
   {0x43902cf, 2, "20c8", "b001"},
   {0x82f7d77, 2, "20c8", "b001"},
 };
-/* No lens flare and No Bloom share the branch to the modifier apply path at 0x973D7B. */
+/* No lens flare and No Bloom share the branch to the modifier apply path at 0x973D7B (lines 3 and 4, the force lines):
+   the slot strength is read from the 1.0 at 0x9E28B38 (the same load, VEX3 form, so one whole instruction of the
+   same length) and the ja becomes a jmp. The vxorps / vucomiss between them stay, so xmm1 is 0 at 0x973D7B as on the
+   game's own path. Every changed instruction is replaced whole, so the rows switch them live with the game stopped. */
 static const struct pline gL[] = {
   {0x973d9d, 4, "2c5e924b", "94ade917"},
   {0x973d83, 4, "2c5e924b", "94ade917"},
-  {0x97323f, 23, "c4c17a1086f4010000c5f057c9c5f82ec10f87250b0000", "c5fa1005f1584b09e92f0b000090909090909090909090"},
+  {0x97323f, 9, "c4c17a1086f4010000", "c4e17a1005f0584b09"},
+  {0x973250, 6, "0f87250b0000", "e9260b000090"},
 };
 static const struct pline g40[] = {
   {0xab01fe0, 4, "8988083d", "3ec3ae39"},
@@ -500,7 +505,7 @@ static const struct pgroup GROUPS[] = {
   {"First person", 0, 2, g2},
   {"No Vignette", 0, 2, g3},
   {"No depth of field", 0, 1, g4},
-  {"No lens flare", 0, 3, gL},
+  {"No lens flare", 0, sizeof gL / sizeof gL[0], gL},
   {"No Motion Blur", 0, 2, gMB},
   {"No Bloom", 0, 2, gNB},
   {"No Camera Shake", 0, 3, gCS},

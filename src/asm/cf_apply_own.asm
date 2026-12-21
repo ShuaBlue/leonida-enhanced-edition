@@ -1,5 +1,6 @@
 ; Color filter (payload, own block, issue #206): our preset is applied by the game's per-frame override slot check,
-; at our strength, whatever the game does to the slot. Site 0x973266 (cmp byte [0xD6B808C], 1 ; je 0x973DB5) -> jmp here.
+; at our strength, whatever the game does to the slot. Site 0x973266 (cmp byte [0xD6B808C], 1) -> jmp here; the game's
+; je 0x973DB5 after it stays in place and is never reached through the hook (both exits below go past it).
 ; The game turns the slot on at 1.0 without touching the index and off again when
 ; cutscene scenes change: our preset flashed at full strength, then went missing, until the payload's next tick.
 ; CF_OWN_IDX (our preset's index while we apply it, else -1) and CF_OWN_STR are written by cf_tick.

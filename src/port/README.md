@@ -60,13 +60,18 @@ numbers belong to that tag. Keep the game files and scan outside this repository
 ```sh
 /tmp/test_game_build /path/to/01.003.001/eboot.elf /path/to/01.002.001/eboot.elf
 git show v1.2.0:src/patches.h | python3 -B src/port/layout.py - /path/to/sites.csv --verify src/patches.h
+python3 -B src/port/check_live.py /path/to/01.003.001/eboot.elf
 ```
+
+`check_live.py` decodes every code line a LEONIDA row switches while the game runs (with objdump) and checks that
+no thread stopped at an instruction boundary can be left inside a changed instruction, in either direction. Add a
+group to its `LIVE` table when a row starts switching it live.
 
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
 puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
 
-The comparison covers 132 candidate rows, six pacing rows and two alternate
-vignette rows. Of those, 129 have original bytes in the target file. The
+The comparison covers 133 candidate rows, six pacing rows and two alternate
+vignette rows. Of those, 130 have original bytes in the target file. The
 remaining 11 expect zero-filled padding at the end of the code segment.
 Only a live check can confirm that padding. Some options share addresses,
 so the row count includes repeats. The assembly check compares rebuilt bytes
