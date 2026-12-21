@@ -1572,7 +1572,7 @@ static void rc_tick(void) {
                against RI_TRIES per game. */
             g_rc_stable = 0;
             if (ru == -1) { g_ri_fail_obj = obj; g_ri_fail_count = count; g_ri_fail_wheel = wheel; }
-            if (++g_ri_tries < RI_TRIES) lg(ru == -1 ? "Radio inject: setup %d of %d failed (count %u, wheel %u): Custom not in the list, waiting until the list changes"
+            if (++g_ri_tries < RI_TRIES) lg(ru == -1 ? "Radio inject: setup %d of %d failed (count %u, wheel %u): Custom's station not found exactly once, waiting until the list changes"
                                                      : "Radio inject: setup %d of %d failed (count %u, wheel %u): list not fully readable, trying again in 10 s",
                                             g_ri_tries, RI_TRIES, count, wheel);
             else { lg("Radio inject: setup failed %d times (count %u, wheel %u): Custom radio off this game", RI_TRIES, count, wheel); g_rc_state = -1; }
@@ -1770,6 +1770,7 @@ static uint64_t g_ri_malloc;
 static uint32_t g_ri_target = 0xFFFF;
 static uint64_t g_ri_st;                      /* the unlocked hidden station (T2) */
 static uint32_t g_ri_ord, g_ri_fx;            /* asset +0xC order and +0x2C effect as ri_unlock left them */
+static int g_ri_fx_known;                     /* 0: the effect could not be read, so g_ri_fx says nothing */
 static uint64_t g_ri_iconkey;                 /* Custom's wheel icon key (the donor's), 0 = none */
 #define RI_HASH 0xFD094486u
 #define RI_HIDDEN_LOCKED 0x3Cu                    /* station asset flags: field 2 hidden (0x30), field 1 locked (0x0C) */
@@ -1778,20 +1779,22 @@ static uint64_t g_ri_iconkey;                 /* Custom's wheel icon key (the do
 static int ri_wanted(void) { return access(RADIO_DIR "/tv.txt", F_OK) != 0; }   /* default; tv.txt = old ShellUI TV path */
 /* T2: unlock the hidden station onto the wheel; UI entry icon key cleared (empty box), name via the capture ("Custom").
    0 = done (g_ri_st set), -1 = the whole list read and it does not hold exactly one hidden station (none, or two with
-   its hash), -2 = the list, an entry, the station's flags or order unreadable, the list changed while it was read, or a
-   write failed. Both failures leave g_ri_st unset; rc_tick counts them against RI_TRIES. Every write is idempotent, so
-   a retry after a partial setup finishes it. */
+   its hash), -2 = the list, a wheel entry, the station's flags or order unreadable, an unreadable hidden entry while
+   the station is not found (it may be that one), the list changed while it was read, or a write failed. Unreadable
+   hidden entries are logged and otherwise left alone once the station is found. Both failures leave g_ri_st unset;
+   rc_tick counts them against RI_TRIES. The order goes in before the flags, so a failed write leaves Custom hidden;
+   every write is idempotent, so a retry after a partial setup finishes it. */
 static int ri_unlock(uint64_t obj) {
     static uint64_t list[256]; uint32_t count = 0, wheel = 0, count2 = 0, wheel2 = 0;
     if (rc_rd(obj + 0x840, &count, 4) || rc_rd(obj + 0x964, &wheel, 4) || !count || count > 256 || !wheel || wheel > count ||
         rc_rd(obj + 0x40, list, 8ull * count)) { lg("Radio inject: station list unreadable (count %u, wheel %u)", count, wheel); return -2; }
-    uint32_t maxo = 0, skipped = 0, found = 0, at = 0; uint64_t st = 0, as = 0;
+    uint32_t maxo = 0, wskip = 0, hskip = 0, found = 0, at = 0; uint64_t st = 0, as = 0;
     for (uint32_t i = 0; i < count; i++) {
         uint64_t a = 0; uint32_t h = 0, o = 0;
-        if (!list[i] || rc_rd(list[i] + 0x368, &a, 8) || !a || rc_rd(a + 8, &h, 4)) { skipped++; continue; }
+        if (!list[i] || rc_rd(list[i] + 0x368, &a, 8) || !a || rc_rd(a + 8, &h, 4)) { if (i < wheel) wskip++; else hskip++; continue; }
         if (h == RI_HASH) { if (!found++) { st = list[i]; as = a; at = i; } continue; }
         if (i >= wheel) continue;
-        if (rc_rd(a + 0xC, &o, 4)) { skipped++; continue; }   /* an unread wheel order could put Custom in the middle */
+        if (rc_rd(a + 0xC, &o, 4)) { wskip++; continue; }   /* an unread wheel order could put Custom in the middle */
         if (o > maxo && o < 1000000) maxo = o;
     }
     /* the wheel count and the list must be the ones just read: the game re-sorts the list when the count changes */
@@ -1799,25 +1802,31 @@ static int ri_unlock(uint64_t obj) {
         lg("Radio inject: station list changed while read (count %u -> %u, wheel %u -> %u)", count, count2, wheel, wheel2); return -2;
     }
     if (found > 1) { lg("Radio inject: %u stations carry hash %08x: not set up", found, RI_HASH); return -1; }
-    if (skipped) { lg("Radio inject: %u of %u station entries unreadable (station %08x %s)", skipped, count, RI_HASH, st ? "found" : "not found"); return -2; }
+    if (wskip) { lg("Radio inject: %u of %u wheel entries unreadable (station %08x %s)", wskip, wheel, RI_HASH, st ? "found" : "not found"); return -2; }
+    if (hskip && !st) { lg("Radio inject: station %08x not found, %u of %u hidden entries unreadable", RI_HASH, hskip, count - wheel); return -2; }
+    if (hskip) lg("Radio inject: %u of %u hidden entries unreadable: left alone (station %08x found)", hskip, count - wheel, RI_HASH);
     if (!st) { lg("Radio inject: station %08x not in the list", RI_HASH); return -1; }
     lg("Radio inject: hidden station %08x at index %u (%s), station %llx asset %llx", RI_HASH, at, at < wheel ? "on the wheel" : "hidden",
        (unsigned long long)st, (unsigned long long)as);
     uint32_t fl = 0, ord = 0;
     if (rc_rd(as + 1, &fl, 4) || rc_rd(as + 0xC, &ord, 4)) { lg("Radio inject: station flags or order unreadable"); return -2; }
     uint32_t nfl = fl & ~RI_HIDDEN_LOCKED, nord = ord > maxo ? ord : maxo + 1000; uint8_t one = 1;
-    int rf = nfl != fl ? rc_wr(as + 1, &nfl, 4) : 0, ro = nord != ord ? rc_wr(as + 0xC, &nord, 4) : 0;
+    int ro = nord != ord ? rc_wr(as + 0xC, &nord, 4) : 0;
+    if (ro) { lg("Radio inject: order %u -> %u (wheel max %u) write failed rc %d: not set up, Custom stays hidden", ord, nord, maxo, ro); return -2; }
+    int rf = nfl != fl ? rc_wr(as + 1, &nfl, 4) : 0;
+    if (rf) { lg("Radio inject: order %u -> %u, flags %08x -> %08x write failed rc %d: not set up", ord, nord, fl, nfl, rf); return -2; }
     /* the game clears +0x978 once it has re-sorted, maybe before rc_wr reads it back (-2): only a failed write counts */
-    int rl = rf || ro ? -1 : rc_wr(obj + 0x978, &one, 1);
-    lg("Radio inject: unlock flags %08x -> %08x rc %d, order %u -> %u (wheel max %u) rc %d, list changed rc %d", fl, nfl, rf, ord, nord, maxo, ro, rl);
-    if (rf || ro || rl == -1) { lg("Radio inject: unlock write failed: not set up"); return -2; }
+    int rl = rc_wr(obj + 0x978, &one, 1);
+    lg("Radio inject: unlock order %u -> %u (wheel max %u), flags %08x -> %08x, list changed rc %d", ord, nord, maxo, fl, nfl, rl);
+    if (rl == -1) { lg("Radio inject: list changed write failed: not set up"); return -2; }
     g_ri_ord = nord;
     /* Stereo (issue #160, by lowbit, PR #172): the station's settings name an effect (asset +0x2C; 139 of the 141 stations
        have none) that the game puts on the station's stereo submix each time the radio starts it, and that effect plays its
        left input on both sides: our right channel was lost after the wave player. No effect = stereo, like any game
        station. Only the known reference is cleared; anything else is left as it is. */
     uint32_t fx = 0, nofx = 0xFFFFFFFFu;
-    if (rc_rd(as + 0x2C, &fx, 4)) { lg("Radio inject: station effect unreadable: left alone (Custom may play mono)"); g_ri_fx = 0; }
+    g_ri_fx_known = 1;
+    if (rc_rd(as + 0x2C, &fx, 4)) { lg("Radio inject: station effect unreadable: left alone (Custom may play mono)"); g_ri_fx_known = 0; }
     else if (fx == RI_FX_REF) {
         int r = rc_wr(as + 0x2C, &nofx, 4);
         lg(r ? "Radio inject: station effect %08x -> none FAILED rc %d: left as it is (Custom may play mono)" : "Radio inject: station effect %08x -> none (stereo) rc %d", fx, r);
@@ -1891,7 +1900,7 @@ static void ri_keep_listed(uint64_t obj, uint32_t count, uint32_t wheel) {
             /* only the flags are put back here; ri_unlock also set the order (last on the wheel) and the effect (stereo):
                say so if something reloaded those too */
             uint32_t o = 0, fx = 0;
-            if (!rc_rd(as + 0xC, &o, 4) && !rc_rd(as + 0x2C, &fx, 4) && (o != g_ri_ord || fx != g_ri_fx))
+            if (!rc_rd(as + 0xC, &o, 4) && !rc_rd(as + 0x2C, &fx, 4) && (o != g_ri_ord || (g_ri_fx_known && fx != g_ri_fx)))
                 lg("Radio inject: Custom's asset also changed: order %u (set %u), effect %08x (set %08x)", o, g_ri_ord, fx, g_ri_fx);
         }
         return;
@@ -2070,8 +2079,7 @@ static int rc_cap_reuse(void) {
     return 1;
 }
 static void ri_label(void) {
-    if (g_rc_cap != 2) return;
-    if (!g_fic_loaded) fic_load();
+    if (g_rc_cap != 2) return;   /* folder names: ri_tick loads them once folders.txt is ready; "Custom" until then */
     uint64_t obj = 0, vt = 0, str = 0, a = g_base + RI_LBL_A, b = g_base + RI_LBL_B;
     if (phys_rw(g_base + CAP_RES, &obj, 8, 0)) return;
     if (!obj || rc_rd(obj, &vt, 8)) { ri_label_lost(obj, "is gone (unreadable): the game rebuilt its text"); return; }
@@ -2611,7 +2619,7 @@ static void ri_icon(void) {
     if (!RI_OWN_ICON) return;
     if (g_ic < 0 || !g_ri_iconkey || g_rc_cap == 1) return;   /* the name capture owns the site until it is done */
     if (g_ic == 0) { g_ic_wait = 0; g_ic_retries = 0; }
-    if (g_ic == 0 && !g_fic_i && !g_fic_loaded) fic_load();
+    if (g_ic == 0 && !g_fic_i && !g_fic_loaded) return;   /* one picture per folder: wait for ri_tick's fic_load */
     if (g_ic == 0 && g_fic_i) {               /* next folder's picture: same steps, fresh request block */
         uint64_t ic[5] = { 1, 0, 0, 0, 0 };
         if (phys_rw(g_base + RI_IC, ic, sizeof ic, 1) || ic_site_hook()) { lg("Radio icon: start failed (folder %d)", g_fic_i); ic_site_back(); g_ic = -1; return; }
@@ -2912,8 +2920,9 @@ static void ri_watch_leave(void) {
    station"). In a vehicle with the radio on and tuned to Custom, the cave's counters say which side stopped: no
    Custom player call at all (hits still) = the game renders no Custom audio, which no skip can change; calls that
    find the ring dry (under rising, frames still) = the player sends nothing. A stall counts from 1 s; its end gives
-   the length. The pause menu (time flags +1) is no stall. First 20 per game, then at most one a minute. Read only. */
-static struct { int on, kind; int64_t t, logged; uint32_t hits, under, frames, n; } g_sw;   /* per game */
+   the length. The pause menu (time flags +1) is no stall. First 20 per game, then at most one a minute, each with its
+   end line. Read only. */
+static struct { int on, kind, said; int64_t t, logged; uint32_t hits, under, frames, n; } g_sw;   /* per game */
 static void ri_watch_stall(void) {
     uint64_t ro = 0, cur = 0, veh = 0, em = 0; uint8_t on = 0, tf[2] = {0}; uint32_t c[7] = {0}, pos[2] = {0};
     if (!g_ri_st || rc_rd(g_base + RADIO_OBJECT, &ro, 8) || !ro || rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0x1008, &on, 1) ||
@@ -2924,18 +2933,17 @@ static void ri_watch_stall(void) {
     int kind = c[1] == g_sw.hits ? 1 : c[6] == g_sw.frames && c[2] != g_sw.under ? 2 : 0;   /* 1 game, 2 player, 0 playing */
     g_sw.hits = c[1]; g_sw.under = c[2]; g_sw.frames = c[6];
     if (!tuned || !kind) {
-        if (g_sw.on && (g_sw.n <= 20 || now - g_sw.logged > 60000)) {
-            g_sw.logged = now;
+        if (g_sw.on && g_sw.said) {           /* the end of every stall whose start was logged */
             lg("Radio inject: Custom audio back after %lld ms (%s)", (long long)(now - g_sw.t), tuned ? "playing again" : "radio off or tuned away");
         }
-        g_sw.on = 0; g_sw.t = 0; g_sw.kind = 0;
+        g_sw.on = 0; g_sw.said = 0; g_sw.t = 0; g_sw.kind = 0;
         return;
     }
-    if (!g_sw.t || kind != g_sw.kind) { g_sw.t = now; g_sw.kind = kind; }
+    if (!g_sw.t || (!g_sw.on && kind != g_sw.kind)) { g_sw.t = now; g_sw.kind = kind; }   /* a stall keeps its start */
     if (g_sw.on || now - g_sw.t < 1000) return;
     g_sw.on = 1; g_sw.n++;
     if (g_sw.n <= 20 || now - g_sw.logged > 60000) {
-        g_sw.logged = now;
+        g_sw.logged = now; g_sw.said = 1;
         lg("Radio inject: Custom silent for 1 s with the radio on it: %s (vehicle %llx, emitter %llx, queued %u frames, "
            "calls %u hits %u under %u blocks %u, %u stalls this game)", kind == 1 ? "the game renders no Custom audio" :
            "the player sends no music", (unsigned long long)veh, (unsigned long long)em, pos[0] - pos[1], c[0], c[1], c[2], c[6], g_sw.n);
