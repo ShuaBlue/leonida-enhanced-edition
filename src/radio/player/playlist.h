@@ -43,8 +43,9 @@ static inline void radio_text(char *dst, size_t capacity, const char *src, int s
 
 /* Live broadcast: the song of a folder that is on air t seconds after the start of song pos, and in *t the point in
    it. dur[ord[k]] is the length of the folder's song k: > 0 known, 0 not measured yet, < 0 unreadable (it plays as
-   nothing). Only known lengths are used. The walk stops at a song not measured yet, which then starts from the top:
-   measuring it here would read every such file while the station is silent and takes no commands (issue #12). */
+   nothing). Only known lengths are used. The song on air without a length resumes in place (*t kept; the caller
+   measures that one file first when it can). A later song not measured yet stops the walk and starts from the top:
+   measuring them all here would read every such file while the station is silent and takes no commands (issue #12). */
 static inline int radio_jump(const double *dur, const int *ord, int n, int pos, double *t) {
     double total = 0;
     int known = 1;
@@ -58,7 +59,7 @@ static inline int radio_jump(const double *dur, const int *ord, int n, int pos, 
     if (known && total > 1 && *t > total) *t -= total * (double)(long long)(*t / total);
     for (int guard = 0; guard < 2 * n; guard++) {
         double d = dur[ord[pos]];
-        if (d == 0) { *t = 0; return pos; }
+        if (d == 0) { if (guard) *t = 0; return pos; }
         if (d > 0 && *t < d - 1) return pos;
         if (d > 0) *t -= d;
         if (*t < 0) *t = 0;

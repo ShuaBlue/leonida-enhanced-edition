@@ -872,7 +872,9 @@ static int play(const char *path, double start) {
     if (k) {
         for (int j = 0; j < k * 2; j++) { float v = outf[j] * g_lvl * g_lim; out[j] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
         pkt(2, out, k * 4);
+        g_pos_s += (double)k / 48000.0;
     }
+    if (g_dur[g_cur] == 0 && g_pos_s > 0) g_dur[g_cur] = g_pos_s;   /* played to its end: its length, without reading it again */
 done:
     rs_close(&rs);
     vr_close(d);
@@ -985,7 +987,8 @@ int main(void) {
             double t = g_pos_s - (double)RI_HIGH / 48000.0 + g_lb_jump;
             g_lb_jump = 0;
             pkt(8, NULL, 0);
-            pos = radio_jump(g_dur, g_f[g_fcur].ord, fn, pos, &t);   /* lengths known so far only: no file read here */
+            track_dur(g_f[g_fcur].ord[pos]);   /* the song on air only (one file): it resumes in place */
+            pos = radio_jump(g_dur, g_f[g_fcur].ord, fn, pos, &t);   /* past it, lengths known so far only */
             g_f[g_fcur].pos = pos; g_f[g_fcur].start = t;
             L("broadcast: on air now song %d/%d at %.0f s", pos + 1, fn, t);
             continue;

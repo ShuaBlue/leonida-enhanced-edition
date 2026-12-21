@@ -28,6 +28,17 @@ int main(void) {
     t = 80;
     assert(radio_jump(dur, ord, 4, 0, &t) == 2 && near(t, 30));
 
+    double on_air[3] = {0, 200, 300};                                 /* the song on air not measured yet */
+    int o3[3] = {0, 1, 2};
+    t = 123;
+    assert(radio_jump(on_air, o3, 3, 0, &t) == 0 && near(t, 123));    /* resumes in place, not from the top */
+    t = 3;
+    assert(radio_jump(on_air, o3, 3, 0, &t) == 0 && near(t, 3));
+    t = 260;
+    assert(radio_jump(on_air, o3, 3, 1, &t) == 2 && near(t, 60));     /* a known song on air still walks on */
+    t = 600;
+    assert(radio_jump(on_air, o3, 3, 1, &t) == 0 && near(t, 0));      /* to the unmeasured one: from its top */
+
     double none[2] = {-1, -1};
     int o2[2] = {0, 1};
     t = 40;
