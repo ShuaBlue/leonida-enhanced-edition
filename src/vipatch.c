@@ -1841,19 +1841,21 @@ static void rc_pad(void) {
     g_pad_last = h;
 }
 /* Radio inject (RADIO-INJECT.md), default when Custom radio is on (tv.txt = old TV path): our songs through the game's own wave
-   player. Cave runs/radioinject/ri.c (591 B at RI_CAVE) = slot 0 of the wave player vtable (RVA 0xA2F1688, original
+   player. Cave radioinject/ri.c (RI_CAVE_LEN B at RI_CAVE) = slot 0 of the wave player vtable (RVA 0xA2F1688, original
    GenerateFrame 0x5CC5E0). State bss RADIO_STATE (struct RS in ri.c): +0 game malloc, +0x18 target station sound id,
-   +0x20 gain, +0x2C "IRAD". The player (vi-radio.elf, inject mode) fills the ring the cave allocates.
+   +0x20 gain, +0x24 headroom of Custom's game track, +0x2C "IRAD". The player (vi-radio.elf, inject mode) fills the ring
+   the cave allocates.
    T1 (console-proven 2026-12-01): any car station. T2: Custom = the real hidden station 0xFD094486 ("Thrillbilly", list
    index 40) unlocked onto the wheel (asset +0x1 flags &= ~0x30, asset +0xC order = last, radio +0x978 = 1 list changed);
    target = its sound id (station +0x8, 52 live). No radiocustom clone in this mode. */
 #include "ri_cave.h"
-#define RI_CAVE  0xE802800u     /* own memory block */
+#define RI_CAVE  0xE802600u     /* own memory block */
 #define RI_BLANK_ST 0xE6E2E78u   /* station word of the blank and stay caves (ri_song keeps it) */
 #define RI_VT    0xA2F1688u
 #define RI_GENF  0x5CC5E0u
 #define RI_MAGIC 0x44415249u
 static int g_ri;                              /* 0 not yet, 1 installed, -1 off / failed (this game) */
+static uint32_t g_ri_hr;                      /* this game: headroom bits of Custom's game track last logged */
 static int g_ri_stay;                         /* stay cave (ri_stay): 0 not yet, 1 in, -1 off (this game) */
 static uint64_t g_ri_malloc;
 static uint32_t g_ri_target = 0xFFFF;
@@ -2007,6 +2009,7 @@ static int ri_state_write(void) {             /* fields the payload owns; ring /
            (ver != RI_MAGIC ? phys_rw(g_base + RADIO_STATE + 0x20, &gn, 4, 1) : 0) | phys_rw(g_base + RADIO_STATE + 0x2C, &m, 4, 1);
 }
 static void ri_install(void) {
+    g_ri_hr = 0;
     if (!ri_wanted()) { g_ri = -1; return; }
     static const char *const libs[] = { "libSceLibcInternal.sprx", "libc.prx", "libSceLibcInternal.prx" };
     uint32_t h = 0; intptr_t m = 0; const char *lib = "";
@@ -3020,6 +3023,16 @@ static void ri_watch_stall(void) {
     case RS_GONE: lg("Radio inject: Custom audio back after %lld ms (radio off, tuned away, paused or out of the vehicle)", (long long)(p.now - start)); break;
     }
 }
+/* Custom's game track level (issue #12): the inject cave records the headroom of the wave player that carries Custom's
+   music (RS +0x24, dB) and scales our block by 10^(h / 20), which cancels the 10^(-h / 20) the game's voice applies.
+   A line whenever that headroom changes (a new game track with another value; none for 0 dB at the start). Read only. */
+static void ri_watch_level(void) {
+    uint32_t b = 0; float h;
+    if (phys_rw(g_base + RADIO_STATE + 0x24, &b, 4, 0) || b == g_ri_hr) return;
+    g_ri_hr = b; memcpy(&h, &b, 4);
+    if (h >= -8.0f && h <= 8.0f) lg("Radio inject: Custom on a game track with headroom %.2f dB (game gain %.2f dB): our music scaled to cancel it", (double)h, (double)(0.0f - h));
+    else lg("Radio inject: Custom on a game track with headroom bits %08x (outside -8..+8 dB): our music not changed", b);
+}
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
     if (!g_ri) ri_install();
@@ -3042,6 +3055,7 @@ static int ri_tick(void) {
     ri_keep_playable();
     ri_watch_leave();
     ri_watch_stall();
+    ri_watch_level();
     {   static int64_t next;
         if (now_ms() >= next) {
             next = now_ms() + 60000;
