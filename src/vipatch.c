@@ -1143,7 +1143,7 @@ static void fc_save(float speed, float look) {
     fprintf(f, "# Leonida Enhanced Freecam (R3 + D-pad Left). Left stick move, right stick look, R1 / L1 up / down,\n"
                "# R2 faster (x5), L2 slower (x0.1), D-pad Up / Down speed x2 / /2 (saved here).\n"
                "# speed = metres per second (0.25 to 128), look = turn speed in radians per second.\n"
-               "speed=%.2f\nlook=%.2f\n", (double)speed, (double)look);
+               "speed=%g\nlook=%g\n", (double)speed, (double)look);
     fclose(f);
 }
 static void fc_read(float *speed, float *look) {
@@ -1171,7 +1171,7 @@ static void fc_tick(void) {
         phys_rw(g_base + FC_S + offsetof(struct fcst, speed), &g_fc_speed, 4, 1);
         phys_rw(g_base + FC_S + offsetof(struct fcst, look), &g_fc_look, 4, 1);
         g_fc_init = 1; g_fc_tog = s.ntog;
-        lg("Freecam: speed %.2f m/s, look %.2f rad/s", (double)g_fc_speed, (double)g_fc_look);
+        lg("Freecam: speed %g m/s, look %g rad/s", (double)g_fc_speed, (double)g_fc_look);
         return;
     }
     static int every; static uint32_t last_pad = 0xffffffffu, last_cam;
@@ -1183,13 +1183,13 @@ static void fc_tick(void) {
     if (s.ntog != g_fc_tog) {
         g_fc_tog = s.ntog;
         if (s.on) notify("Freecam on\nL stick move, R stick look\nR1 / L1 up / down, R2 fast, L2 slow\n"
-                         "D-pad Up / Down speed x2 / /2 (%.2g m/s)\nR3 + Left: back", (double)s.speed);
+                         "D-pad Up / Down speed x2 / /2 (%g m/s)\nR3 + Left: back", (double)s.speed);
         else notify("Freecam off");
         lg("Freecam %s: hooks pad %u, camera %u (%u while on)", s.on ? "on" : "off", s.npad, s.ncam, s.ncamon);
     }
     if (s.speed > 0 && s.speed != g_fc_speed) {
         g_fc_speed = s.speed; fc_save(g_fc_speed, g_fc_look);
-        lg("Freecam: speed %.2f m/s (saved)", (double)g_fc_speed);
+        lg("Freecam: speed %g m/s (saved)", (double)g_fc_speed);
     }
 }
 #define GY_S     0xE800900u     /* own memory block (OWN_RVA) */
