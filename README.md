@@ -13,10 +13,10 @@ mod changed the code it checks, it changes nothing and says so in a notification
 
 ![Rain fix off and on](images/screens/rain-fix.jpg)
 
-| | |
-|---|---|
-| ![The LEONIDA tab](images/screens/leonida-tab.jpg) | ![Custom radio](images/screens/custom-radio.jpg) |
-| ![Color filters](images/screens/color-filters.jpg) | ![ATM cash steps](images/screens/atm-cash-steps.jpg) |
+<table>
+<tr><td><img src="images/screens/leonida-tab.jpg" alt="The LEONIDA tab"></td><td><img src="images/screens/custom-radio.jpg" alt="Custom radio"></td></tr>
+<tr><td><img src="images/screens/color-filters.jpg" alt="Color filters"></td><td><img src="images/screens/atm-cash-steps.jpg" alt="ATM cash steps"></td></tr>
+</table>
 
 ## Install
 
