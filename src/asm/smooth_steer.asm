@@ -5,6 +5,9 @@
 ; -> here. The cave does that store, then for pad 0 only, while the player sits in a vehicle, curves the stick's X:
 ;     x -> x * (a + (1 - a) * x * x)      a = linear share (state +0, 0 = the default 0.4)
 ; Full lock stays 1.0; small movements around the centre get finer. On foot and for other pads nothing changes.
+; Hot-wiring and the game's other stick games keep the plain stick: they want the stick at the rim (length 0.9375) in a
+; random direction, and the curve pulls every slanted direction inside that. Each runs under a kind (1 to 10) and keeps
+; its state at component 0x47 +0x790 + 4 * kind: 1 or 2 while it runs, 3 to 5 once it is over (0x5EE8D30, 0x5EE8A50).
 ; Vehicle check, plain reads: player ped [PED] -> ped component 0x47 (stride [POOL], table [POOL+0xC], comps
 ; [POOL+0x1C]) -> flags +0x10: bit 5 -> vehicle [c+0x8A8], bit 11 -> [c+0x8F8]; entity type byte +0x30 & 0xFE == 2.
 ; State (16 B, zero when the own block is made): +0 float a (0 = 0.4), +4 u32 off (non-zero: no curve),
@@ -59,6 +62,14 @@ ORG CAVE
     add rcx, [rdx+0x470]
     test rcx, rcx
     jz .done
+    mov eax, 10
+.stick_game:
+    mov edx, [rcx+rax*4+0x790]
+    dec edx
+    cmp edx, 2
+    jb .done
+    dec eax
+    jnz .stick_game
     mov edx, [rcx+0x10]
     mov rax, [rcx+0x8a8]
     test dl, 0x20

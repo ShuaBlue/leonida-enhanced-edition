@@ -20,8 +20,8 @@ the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
 The gore rows, No clothing, the World rows, the Water sun fix, Menu Music, the cash steps' new parts (exact limits,
-BuckMe), the Cash Keypad and the new code lines of No Motion Blur and No depth of field (2.1) are checked offline only
-so far. The water shaders have not been seen on 01.003.001.
+BuckMe), the Cash Keypad, the new code lines of No Motion Blur and No depth of field and Smooth steering's plain stick
+while hot-wiring (2.1) are checked offline only so far. The water shaders have not been seen on 01.003.001.
 
 The settings tab has a row for every option: 48 rows in eight sections,
 132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the

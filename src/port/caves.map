@@ -57,7 +57,7 @@ own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | icon sele
 own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | selection and state
 own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | button and text
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | wait
-own    | 0xE803700 | 0xE803840   | Smooth steering        |          |
+own    | 0xE803700 | 0xE803880   | Smooth steering        |          |
 own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state
 own    | 0xE803900 | 0xE803A80   | ATM cash steps         |          | pad
 own    | 0xE803A80 | 0xE803AC0   | ATM cash steps         |          | state
