@@ -13,6 +13,7 @@
 
 #define WS_N      4
 #define WS_CHUNK  0x40000u
+#define WS_PAGE   0x4000u          /* the game's smallest mapping */
 #define WS_SLICE  15               /* ms of searching per round */
 #define WS_START  30000            /* ms after the game's start: the shaders are loaded by then */
 #define WS_CHECK  15000            /* ms between two looks at the patched sites */
@@ -40,12 +41,20 @@ static void ws_reset(void) {
 /* 0 = the game's bytes, 1 = ours, -1 = anything else */
 static int ws_state(int k, uint64_t at) {
     uint8_t b[8] = {0};
-    if (kernel_proc_copyout(g_pid, (intptr_t)at, b, sizeof b)) return -1;
+    if (phys_rw(at, b, sizeof b, 0)) return -1;
     return !memcmp(b, g_ws_sig[k] + 16, 8) ? 0 : !memcmp(b, g_ws_new[k], 8) ? 1 : -1;
 }
 static int ws_put(uint64_t at, const uint8_t *v) {
     uint8_t c[4] = {0};
-    return kernel_proc_copyin(g_pid, v, (intptr_t)at, 4) || kernel_proc_copyout(g_pid, (intptr_t)at, c, 4) || memcmp(c, v, 4) ? -1 : 0;
+    return phys_rw(at, (void *)(uintptr_t)v, 4, 1) || phys_rw(at, c, 4, 0) || memcmp(c, v, 4) ? -1 : 0;
+}
+/* Memory at va, zeros where a page is not mapped. */
+static void ws_read(uint64_t va, uint8_t *buf, size_t len) {
+    if (!phys_rw(va, buf, len, 0)) return;
+    for (size_t o = 0, c; o < len; o += c) {
+        c = len - o < WS_PAGE ? len - o : WS_PAGE;
+        if (phys_rw(va + o, buf + o, c, 0)) memset(buf + o, 0, c);
+    }
 }
 /* The GPU can run the shader between the two writes. Second half first on the way in, last on the way out: the other
    order would leave a scalar instruction there that overwrites the shader's saved exec mask. */
@@ -98,9 +107,8 @@ static int ws_search(void) {              /* 1 = a whole search is finished */
             g_ws_at = WS_RANGE[++g_ws_range][0];
         }
         if (g_ws_range && g_ws_at == WS_RANGE[0][0]) g_ws_at = WS_RANGE[0][1];     /* looked at first */
-        memset(buf, 0, sizeof buf);                                            /* an unmapped read can leave it as it was */
-        if (!kernel_proc_copyout(g_pid, (intptr_t)g_ws_at, buf, sizeof buf) ||
-            !kernel_proc_copyout(g_pid, (intptr_t)g_ws_at, buf, WS_CHUNK)) ws_look(buf, g_ws_at);   /* the next chunk may be unmapped */
+        ws_read(g_ws_at, buf, sizeof buf);
+        ws_look(buf, g_ws_at);
         g_ws_at += WS_CHUNK;
     }
     return 0;

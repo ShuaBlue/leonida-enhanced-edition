@@ -21,6 +21,7 @@
 #include <ps5/kernel.h>
 #include "../game_data.h"
 #include "../../game_build.h"
+#include "../../proc_rw.h"
 
 #define DIR_     "/data/leonida-ee/radio"
 #define ST_SIZE  0x670u
@@ -76,10 +77,10 @@ static uint64_t eboot_base(pid_t pid) {
     intptr_t b = kernel_dynlib_mapbase_addr(pid, h); return b > 0 ? (uint64_t)b : 0;
 }
 static pid_t g_pid;
-static int rd(uint64_t a, void *v, size_t n) { return kernel_proc_copyout(g_pid, (intptr_t)a, v, n); }
+static int rd(uint64_t a, void *v, size_t n) { return proc_rw(g_pid, a, v, n, 0); }
 static int wr(uint64_t a, const void *v, size_t n) {
     static uint8_t chk[0x1000];
-    if (kernel_proc_copyin(g_pid, (void *)v, (intptr_t)a, n)) return -1;
+    if (proc_rw(g_pid, a, (void *)v, n, 1)) return -1;
     if (n <= sizeof chk && (rd(a, chk, n) || memcmp(chk, v, n))) return -2;
     return 0;
 }
@@ -410,7 +411,7 @@ static int do_auto(uint64_t base, int secs) {
 
 /* ---- find (read only): which heap fields hold the Custom pointer while Custom plays, and which of them then
  * follow a normal station. Scans the rw VM map entries inside 0x1000000000..0x1200000000 in 64 KB chunks with
- * kernel_proc_copyout (unreadable chunks are skipped). Hits: custom.log + find_hits.txt. */
+ * rd (unreadable chunks are skipped). Hits: custom.log + find_hits.txt. */
 #include <stddef.h>
 #define FIND_LO 0x1000000000ull
 #define FIND_HI 0x1200000000ull

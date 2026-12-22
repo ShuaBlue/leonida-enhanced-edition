@@ -32,6 +32,7 @@
 #include "patches.h"
 
 #include "game_build.h"
+#include "proc_rw.h"
 
 #define VERSION   "2.0.0"
 #define DIR_      "/data/leonida-ee"
@@ -588,7 +589,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
     uint32_t chk = 0;
     if (touch) {
         memset(page, 0, sizeof page);
-        for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) wr |= kernel_proc_copyin(pid, page, (intptr_t)(blk + o), sizeof page);
+        for (uint64_t o = 0; o < OWN_SZ; o += sizeof page) wr |= proc_rw(pid, blk + o, page, sizeof page, 1);
         chk = 1;                                  /* touched even when mprotect failed: a payload restart then finds the block */
         pr = phys_rw(blk + OWN_SZ - 4, &chk, 4, 0);
     }
@@ -1486,10 +1487,10 @@ static void radvol_tick(void) {
     lg("Radio Volume row: set %u (%u %%)%s", v, v * 10, run ? ", sent to the player" : ", player not running (radio.txt only)");
 }
 static long file_size(const char *p) { struct stat st; return stat(p, &st) ? 0 : (long)st.st_size; }
-static int rc_rd(uint64_t a, void *v, size_t n) { return kernel_proc_copyout(g_pid, (intptr_t)a, v, n); }
+static int rc_rd(uint64_t a, void *v, size_t n) { return proc_rw(g_pid, a, v, n, 0); }
 static int rc_wr(uint64_t a, const void *v, size_t n) {
     uint8_t chk[0x18];
-    if (kernel_proc_copyin(g_pid, (void *)v, (intptr_t)a, n)) return -1;
+    if (proc_rw(g_pid, a, (void *)v, n, 1)) return -1;
     if (n <= sizeof chk && (rc_rd(a, chk, n) || memcmp(chk, v, n))) return -2;
     return 0;
 }
@@ -2447,8 +2448,8 @@ static int lv_retract(uint32_t head) {
     lv_q q; lv_ev chk; uint32_t zero = 0;
     if (lv_queue(&q) != g_lv.entry || q.count != 1 || q.head != head ||
         rc_rd(q.ring + (uint64_t)head * sizeof chk, &chk, sizeof chk) || chk.id != LV_SELECT || chk.index != g_lv.other) return -1;
-    kernel_proc_copyin(g_pid, &zero, (intptr_t)(g_lv.entry + 12), 4);
-    kernel_proc_copyin(g_pid, &head, (intptr_t)(g_lv.entry + 0x14), 4);   /* tail back too */
+    proc_rw(g_pid, g_lv.entry + 12, &zero, 4, 1);
+    proc_rw(g_pid, g_lv.entry + 0x14, &head, 4, 1);   /* tail back too */
     return lv_queue(&q) == g_lv.entry && !q.count && q.head == head && q.tail == head ? 0 : -1;
 }
 static int lv_input_idle(int64_t now) {
@@ -2486,7 +2487,7 @@ static void lv_tick(void) {
         static uint64_t ge; static uint32_t gh, gt; static int gseen;
         if (e && !q.count && q.cap && q.cap <= 64 && q.head != q.tail && q.tail < q.cap) {
             if (gseen && ge == e && gh == q.head && gt == q.tail) {
-                uint32_t t = q.tail; int r = kernel_proc_copyin(g_pid, &t, (intptr_t)(e + 0x10), 4);
+                uint32_t t = q.tail; int r = proc_rw(g_pid, e + 0x10, &t, 4, 1);
                 lg("Radio live label: wheel queue repaired (head %u -> tail %u) rc %d", q.head, q.tail, r);
                 gseen = 0; e = lv_queue(&q);
             } else { gseen = 1; ge = e; gh = q.head; gt = q.tail; }

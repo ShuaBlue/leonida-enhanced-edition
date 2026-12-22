@@ -4,14 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/types.h>
 
 static int hexb(const char *h, uint8_t *o, int max) {
     int n = 0; unsigned v;
     while (h[0] && h[1] && n < max && sscanf(h, "%2x", &v) == 1) { o[n++] = (uint8_t)v; h += 2; }
     return n;
 }
-static pid_t g_pid = 1;
 static int g_on[1], notes, nears, writes;
 static int64_t clk = 100000;
 static uint64_t trail[4];
@@ -22,10 +20,20 @@ static uint8_t *mem(uint64_t a, size_t n) {
     for (int i = 0; i < 2; i++) if (a >= AT[i] && a + n <= AT[i] + sizeof gpu[i]) return gpu[i] + (a - AT[i]);
     return NULL;
 }
-static int kernel_proc_copyout(int pid, intptr_t a, void *b, size_t n) { (void)pid; uint8_t *m = mem((uint64_t)a, n); if (m) memcpy(b, m, n); return m ? 0 : -1; }
-static int kernel_proc_copyin(int pid, const void *b, intptr_t a, size_t n) {
-    (void)pid; uint8_t *m = mem((uint64_t)a, n); assert(m && n == 4);
-    memcpy(m, b, n); trail[writes++ & 3] = (uint64_t)a; return 0;
+static uint64_t hole;                          /* the start of a 16 KB page that is not mapped */
+/* As vipatch.c's: piece by piece, and what came before a missing page is already copied when it fails. */
+static int phys_rw(uint64_t a, void *b, size_t n, int wr) {
+    uint8_t *p = b;
+    for (size_t c; n; a += c, p += c, n -= c) {
+        c = 0x4000 - (size_t)(a & 0x3FFF);
+        if (c > n) c = n;
+        uint8_t *m = hole && (a & ~0x3FFFull) == hole ? NULL : mem(a, c);
+        if (!m) return -1;
+        if (!wr) { memcpy(p, m, c); continue; }
+        assert(n == 4);
+        memcpy(m, p, c); trail[writes++ & 3] = a;
+    }
+    return 0;
 }
 static int cfg_index(const char *k) { return strcmp(k, "Water sun fix") ? -1 : 0; }
 static int64_t now_ms(void) { static int n; if (++n % 64 == 0) clk++; return clk; }
@@ -40,6 +48,7 @@ static int count(int on) { int n = 0; for (int i = 0; i < g_ws_n; i++) n += ws_s
 int main(void) {
     ws_reset();
     static const uint64_t at[4] = { 0x1068400010ull, 0x1068440000ull - 12, 0x1068480040ull, 0x10A0050000ull };   /* one across two chunks */
+    hole = AT[0] + 0x8000;                                                      /* between shader 0 and 1, in the same chunk */
     run(60000); assert(!writes && !g_ws_n);                                     /* off: not even a search */
     for (int k = 0; k < 3; k++) plant(k, at[k]);
     g_on[0] = 1; run(60000);
