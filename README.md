@@ -82,7 +82,7 @@ Updating while GTA VI runs: restart the game, or parts of the old version stay i
 | Offline Store notice | off | Offline only: Store shows your text from `store.txt` instead of an empty page and a network error. | Yes |
 | Allow recording everywhere | off | The game never pauses PS5 recording or blocks screenshots. | Yes |
 | Smooth steering | off | Small stick movements steer more gently in vehicles. Hot-wiring gets the normal stick. | Yes |
-| Cash Steps (was ATM cash steps) | off | Fixed amount steps with D-pad Left / Right, L1 / R1 and L2 / R2: $1, $100 and $1,000 at an ATM, $100, $1,000 and $10,000 in BuckMe. | Yes (ATM), BuckMe [OPEN] |
+| Cash Steps (was ATM cash steps) | off | Fixed amount steps with D-pad Left / Right, L1 / R1 and L2 / R2: $1, $100 and $1,000 at an ATM, $100, $1,000 and $10,000 in BuckMe. | Yes |
 | Cash Keypad | off | Needs Cash Steps. Triangle at an ATM opens the number pad: type the amount you want. An amount the ATM does not allow changes nothing. | Yes |
 | Custom radio | off | A Custom station with your own music, at a steady level. In the radio wheel: R2 / L2 skip, L3 next playlist. | Yes |
 | Menu Music | 0 | Sound in the pause menu and on the map: 0 = the game's menu music, 1 = off, 2 = your radio plays on (silent if it was off). | Yes |

@@ -22,7 +22,7 @@ rows, and the Weather fix releasing weather a mission left stuck.
 New in 2.1 and seen working on the console: Weather and Time of Day, the Water sun fix (all four shaders found), Menu
 Music, the cash steps and the Cash Keypad at an ATM, Gore dead bodies, Dismemberment at 100, No Motion Blur and No depth
 of field switched live, and Smooth steering's plain stick while hot-wiring.
-[OPEN, fill in after the tests: BuckMe steps, Explosion dismemberment, No clothing.]
+[OPEN, fill in after the tests: Explosion dismemberment, No clothing.]
 
 The settings tab has a row for every option: 48 rows in eight sections,
 132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the
