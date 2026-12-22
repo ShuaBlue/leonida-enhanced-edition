@@ -3407,8 +3407,22 @@ static int rfr_set(int v) {
     if (v) rf_reset(); else rf_undo();                     /* rf_undo logs what it could not put back */
     return 0;
 }
-static int mm_get(void) { return live_get("Menu music off"); }
-static int mm_set(int v) { return live_set("Menu music off", v); }
+/* Menu Music row: 0 the game's, 1 off (gMM), 2 the radio plays on (gMM and the hooks gMR) */
+#define MR_N (int)(sizeof gMR / sizeof gMR[0])
+#define MR_S 0xE824100u                                /* asm/menu_radio.asm: u8 HEARD, u8 MENU */
+static int mm_get(void) {
+    int off = live_get("Menu music off"), radio = live_get("Menu music radio");
+    return off < 0 || radio < 0 || (radio && !off) ? -1 : off + radio;
+}
+static int mm_set(int v) {
+    uint16_t none = 0;
+    if (mm_get() < 0) return -1;
+    if (v < 2) return live_write(gMR, MR_N, 0) || live_set("Menu music off", v) ? -1 : 0;
+    if (phys_rw(g_base + MR_S, &none, sizeof none, 1) || live_write(gMR, MR_N, 1)) return -1;
+    if (!live_set("Menu music off", 1)) return 0;
+    live_write(gMR, MR_N, 0);                              /* never the radio over the menu's own music */
+    return -1;
+}
 
 struct orow {
     uint32_t title, val; const char *key, *name;
@@ -3420,7 +3434,7 @@ struct orow {
 static const char *const OR_FPS[] = { "30 FPS (the game's)", "60 FPS", "40 FPS" };
 static const char *const OR_RES[] = { "1440p (the game's)", "1080p", "720p" };
 static const char *const OR_PRO[] = { "off", "with PSSR", "with TAA" };
-static const char *const OR_MENU[] = { "on (the game's)", "off" };
+static const char *const OR_MENU[] = { "on (the game's)", "off", "off, the radio plays on" };
 static const struct orow OROWS[] = {
     { OWNTOG_TITLE_23, OWNTOG_VAL_23, "vip_frame_rate", "Frame rate", { "60 FPS", "40 FPS" }, OR_FPS, NULL, NULL },
     { OWNTOG_TITLE_24, OWNTOG_VAL_24, "vip_120hz", "120 Hz", { "120 Hz" }, NULL, NULL, NULL },
@@ -3443,7 +3457,8 @@ static const struct orow OROWS[] = {
     { OWNTOG_TITLE_42, OWNTOG_VAL_42, "vip_no_clothing", "No clothing", { "No clothing" }, NULL, ncr_get, ncr_set },
     { OWNTOG_TITLE_43, OWNTOG_VAL_43, "vip_gore_bodies", "Gore dead bodies", { "Gore dead bodies" }, NULL, gdr_get, gdr_set },
     { OWNTOG_TITLE_45, OWNTOG_VAL_45, "vip_explosion_gore", "Explosion dismemberment", { "Explosion dismemberment" }, NULL, exr_get, exr_set },
-    { OWNTOG_TITLE_50, OWNTOG_VAL_50, "vip_menu_music", "Menu music", { "Menu music off" }, OR_MENU, mm_get, mm_set },
+    { OWNTOG_TITLE_50, OWNTOG_VAL_50, "vip_menu_music", "Menu music",
+      { "Menu music off", "Menu music radio" }, OR_MENU, mm_get, mm_set },
     { OWNTOG_TITLE_41, OWNTOG_VAL_41, "vip_hidden_settings", "Unlock hidden settings", { "Unlock hidden settings" }, NULL, NULL, NULL },
 };
 #define NOR (int)(sizeof OROWS / sizeof OROWS[0])
@@ -3702,7 +3717,8 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC ? live_write(g->l, g->n, 1) : apply_group(g_base, g))) {
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC ? live_write(g->l, g->n, 1) :
+                             g->l == gMR ? mm_set(2) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
             if (g->l == g_names && g_own) tab_why = st == S_MIXED ? "another mod changed its memory" : "its memory could not be read or written";
             bad++; continue;

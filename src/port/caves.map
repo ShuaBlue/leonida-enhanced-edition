@@ -63,4 +63,6 @@ own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel lab
 own    | 0xE812000 | 0xE812080   | Dismemberment          |          | cut chance, value at +0x40
 own    | 0xE812100 | 0xE813000   | No clothing            |          | undress/link.ld .text
 own    | 0xE813000 | 0xE813200   | No clothing            |          | state (undress.c struct state)
+own    | 0xE824000 | 0xE8240B0   | Menu music radio       |          | three hooks
+own    | 0xE824100 | 0xE824102   | Menu music radio       |          | state: player's radio heard, menu open
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks

@@ -70,8 +70,8 @@ so the row count includes repeats. The assembly check compares rebuilt bytes
 with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
-The seven deferred settings that use the shared block, the colour filter and
-Dismemberment have a separate check. Of 159 rows, 22 have file bytes and 137 expect runtime
+The eight deferred settings that use the shared block, the colour filter and
+Dismemberment have a separate check. Of 163 rows, 25 have file bytes and 138 expect runtime
 storage. For the 15 excluded World rows, 13 compare directly and two check
 zero placeholders for relocated pointers. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline

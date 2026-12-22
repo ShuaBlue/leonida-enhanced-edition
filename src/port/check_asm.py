@@ -68,6 +68,7 @@ def check_asm(compiled=False):
         ("gCA", [0], "asm/cash_pad"),
         ("gCFS", [0], "asm/cf_apply_own"),
         ("gDM", [0], "asm/gore_cut"),
+        ("gMR", [0], "asm/menu_radio"),
         ("gW21", [0], "asm/uw_fov"),
         ("gW32", [0], "asm/uw_fov"),
     ]

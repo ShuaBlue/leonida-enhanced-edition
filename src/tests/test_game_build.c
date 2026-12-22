@@ -51,7 +51,7 @@ static size_t check_rows(const struct pline *lines, size_t count, int deferred) 
 /* The World controls are reference data only. Two fields are populated
    by the game's relocations and have zero placeholders in the file. */
 static int uses_shared_data(const struct pline *p) {
-    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC;
+    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC || p == gMR;
 }
 
 static void check_shared(void) {
@@ -72,7 +72,7 @@ static void check_shared(void) {
     total += COUNT(gCFS);
     reserved += check_rows(gDM, COUNT(gDM), 1);
     total += COUNT(gDM);
-    assert(total == 159 && reserved == 137);
+    assert(total == 163 && reserved == 138);
     assert(COUNT(world_rows) == 15);
     for (size_t i = 0; i < COUNT(world_rows); ++i) {
         struct pline row = world_rows[i];
@@ -92,7 +92,7 @@ static void check_port(void) {
     assert(!ported(NULL));
     assert(!supported_setting(&(struct pgroup){"Unknown", 0, 0, NULL}));
     assert(!supported_setting(&(struct pgroup){"Weather fix", 0, 1, NULL}));
-    assert(COUNT(GROUPS) == 37);
+    assert(COUNT(GROUPS) == 38);
     assert(ported(g_names) && ported(gGY) && ported(gSN) && ported(gSS));
     size_t active = 0;
     for (size_t i = 0; i < COUNT(GROUPS); i++) {
