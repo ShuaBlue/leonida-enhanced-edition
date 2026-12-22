@@ -98,8 +98,8 @@ ROWS = [
     (30, "vip_freecam", "Freecam",
      "R3 + D-pad Left: a free camera you fly with the sticks. R3 + D-pad Left again to go back.", "camera", 0x3D5, 0),
     (31, "vip_weather_fix", "Weather Fix",
-     "The weather follows the season of the story chapter instead of staying on the wrong one, and weather locks that "
-     "scripts leave behind are cleared.", "world", 0x3E8, 0),
+     "A safety net: puts the story chapter's season back if the game has the wrong one, and clears weather that a "
+     "mission left stuck. For rain, use Rain Fix.", "world", 0x3E8, 0),
     (32, "vip_rain_fix", "Rain Fix",
      "Rain days and showers get their rain clouds back, so rain falls at the strength the game sets.", "world", 0x3E7, 0),
     (49, "vip_water_sun", "Water Sun Fix",
@@ -129,7 +129,7 @@ ROWS = [
      "/data/leonida-ee/store.txt).", "system", 0x3DE, 0),
     (42, "vip_no_clothing", "No Clothing",
      "Hold R3 and press D-pad Up, on foot or driving: Jason or Lucia takes the clothes off, and the same again puts them "
-     "back on, also after loading a save or a restart.", "world", 0x3DC, 0),
+     "back on. Hats, glasses, jewellery, bags and gear stay on. Saves keep the clothes.", "world", 0x3DC, 0),
     (43, "vip_gore_bodies", "Gore Dead Bodies",
      "Limbs can still be shot off long after someone died. The game stops that after 10 seconds.", "world", 0x3DB, 0),
     (44, "vip_dismemberment", "Dismemberment",
