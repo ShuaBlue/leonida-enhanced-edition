@@ -8,14 +8,15 @@ handle_copy = 0x38AEF0;    nothing = 0x2A10;
 PLAYER = 0xDBF8000;        PEDS = 0xDC092B0;          UI_FLAGS = 0xAD0E3DC;
 OUTFIT_LOCK = 0xB054400;   REQ_COUNT = 0xB061E1C;     REQS = 0xB061E20;
 CATEGORIES = 0xE47C2F8;    CATEGORY_COUNT = 0xE47C300;
+RECORDS = 0xB069ED0;       RECORD_COUNT = 0xB069ED8;  wear_slot = 0x5B6E870;
 PAD_BACK = 0x8386FE6;      DRESS_GO = 0x5B2F35F;      DRESS_NOT = 0x5B2F40B;
 S = 0xE813000;
 ENTRY(pad_entry)
 SECTIONS {
   /* Payload reservations in src/port/caves.map */
-  . = 0xE812100;
+  . = 0xE814000;
   .text : { stub.o(.text) *(.text*) }
-  ASSERT(. <= 0xE813000, "undress code too big (0xE813000 = state S)")
+  ASSERT(. <= 0xE816000, "undress code too big for its range in caves.map")
   .rodata : { *(.rodata*) *(.data*) *(.bss*) *(COMMON) }
   ASSERT(SIZEOF(.rodata) == 0, "undress: constants would not be in the patch")
   /DISCARD/ : { *(.eh_frame*) *(.comment) *(.note*) }

@@ -65,8 +65,8 @@ own    | 0xE803A80 | 0xE803AC0   | ATM cash steps         |          | state
 own    | 0xE804EC0 | 0xE80B000   | Unlock hidden settings |          | tab records, row list, labels, strings, 2.0.0 row objects
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel labels
 own    | 0xE812000 | 0xE812080   | Dismemberment          |          | cut chance, value at +0x40
-own    | 0xE812100 | 0xE813000   | No clothing            |          | undress/link.ld .text
 own    | 0xE813000 | 0xE813800   | No clothing            |          | state (undress.c struct state)
+own    | 0xE814000 | 0xE816000   | No clothing            |          | undress/link.ld .text
 own    | 0xE818000 | 0xE8183D0   | Freecam                |          | pad and camera hooks
 own    | 0xE818400 | 0xE818600   | World rows             |          | weather and clock requests
 own    | 0xE818600 | 0xE818640   | World rows             |          | request state

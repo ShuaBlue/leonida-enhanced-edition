@@ -44,15 +44,22 @@ int main(void) {
 
 static uint64_t g_base = 0x400000;
 static int g_own = 1, row = 1, notes, game_down;
-static int64_t clock_ms;
-static int64_t now_ms(void) { return clock_ms; }
+static int g_on[1] = {1}, g_cfg[1] = {1}, stored = 1;
+static int cfg_index(const char *name) { assert(!strcmp(name, "No clothing")); return 0; }
+static int cfg_set(const char *name, int v) { stored = v; return cfg_index(name); }
 static char last_note[512];
 static unsigned char mem[0x800];
 static void (*between_reads)(void);                            /* the game side runs between two reads of the payload */
 static void lg(const char *f, ...) { (void)f; }
 static void notify(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_note, sizeof last_note, f, a); va_end(a); notes++; }
 static int live_get(const char *name) { assert(!strcmp(name, "No clothing")); return row; }
-static int live_set(const char *name, int v) { assert(!strcmp(name, "No clothing")); row = v; return 0; }
+static void (*before_off)(void);                               /* the game side runs just before the row's sites go back */
+static int live_set(const char *name, int v) {
+    assert(!strcmp(name, "No clothing"));
+    if (!v && before_off) { void (*f)(void) = before_off; before_off = NULL; f(); }
+    row = v;
+    return 0;
+}
 static int phys_rw(uint64_t a, void *p, size_t n, int wr) {
     uint64_t off = a - g_base - 0xE813000u;
     assert(off < sizeof mem && n <= sizeof mem - off);
@@ -93,6 +100,7 @@ static void wear(int n, uint32_t seed) {                       /* the game side'
     w->version++;
 }
 static void changes(void) { wear(0, 0x500); }
+static void press(void) { G->who[1].undressed = 1; }
 static void stops_half_way(void) { G->who[0].version++; G->who[0].list[0][0] = 0xBAD; }
 
 static void reading(void) {
@@ -102,7 +110,7 @@ static void reading(void) {
     nc_read();
     assert(is_empty(0) && is_empty(1));                        /* missing */
 
-    assert(!nc_write(sample) && !exists(NEW_FILE));
+    assert(!nc_write(NC_FILE, sample) && !exists(NEW_FILE));
     nc_read();
     assert(is_sample(0) && is_sample(1));                      /* round trip, full list included */
     size_t n = get(whole, sizeof whole);
@@ -142,7 +150,7 @@ static void writing(void) {
     static char before[8192], after[8192];
     struct rlimit old, small;
     unlink(NC_FILE);
-    assert(!nc_write(sample));
+    assert(!nc_write(NC_FILE, sample));
     size_t n = get(before, sizeof before);
     struct ncwho other[2];
     memcpy(other, sample, sizeof other);
@@ -152,7 +160,7 @@ static void writing(void) {
     assert(!getrlimit(RLIMIT_FSIZE, &old));
     small = old; small.rlim_cur = n / 2;
     assert(!setrlimit(RLIMIT_FSIZE, &small));
-    int r = nc_write(other);
+    int r = nc_write(NC_FILE, other);
     assert(!setrlimit(RLIMIT_FSIZE, &old));
     assert(r == -1 && !exists(NEW_FILE) && get(after, sizeof after) == n && !memcmp(before, after, n));
 
@@ -160,14 +168,14 @@ static void writing(void) {
     assert(f && fwrite(before, 1, n / 2, f) == n / 2 && !fclose(f));
     nc_read();
     assert(is_sample(0) && is_sample(1));
-    assert(!nc_write(other) && !exists(NEW_FILE));
+    assert(!nc_write(NC_FILE, other) && !exists(NEW_FILE));
     nc_read();
     assert(nc_same(&g_nc_disk[0], &other[0]) && is_sample(1));
 
     assert(!unlink(NC_FILE) && !mkdir(NC_FILE, 0755));         /* cannot be renamed into place */
-    assert(nc_write(sample) == -1 && !exists(NEW_FILE));
+    assert(nc_write(NC_FILE, sample) == -1 && !exists(NEW_FILE));
     assert(!rmdir(NC_FILE) && !mkdir(NEW_FILE, 0755));         /* cannot be opened */
-    assert(nc_write(sample) == -1 && !exists(NC_FILE));
+    assert(nc_write(NC_FILE, sample) == -1 && !exists(NC_FILE));
     assert(!rmdir(NEW_FILE));
 }
 
@@ -187,7 +195,7 @@ static void ticking(void) {
     nc_tick();
     assert(G->who[0].stored == G->who[0].version && exists(NC_FILE));
 
-    assert(!nc_write(sample)); new_game();                     /* a restart gives the lists back, before the game side starts */
+    assert(!nc_write(NC_FILE, sample)); new_game();                     /* a restart gives the lists back, before the game side starts */
     game_down = 1; nc_tick(); game_down = 0;
     assert(!G->loaded);
     nc_tick();
@@ -227,24 +235,45 @@ static void ticking(void) {
     assert(notes == 2 && strstr(last_note, "Try again"));
     G->on_failed++; nc_tick(); nc_tick();
     assert(notes == 3 && strstr(last_note, "wardrobe"));
-    G->empty++; G->why = 2; nc_tick(); nc_tick();
-    assert(notes == 4 && strstr(last_note, "wardrobe"));
-    G->empty++; G->why = 3; nc_tick(); nc_tick();
-    assert(notes == 5 && strstr(last_note, "too many"));
+    G->empty++; nc_tick(); nc_tick();
+    assert(notes == 4 && strstr(last_note, "too many"));
 
-    clock_ms = 5;                                              /* row off: Jason is undressed, whoever is played, also from the file */
-    assert(!nc_write(sample)); new_game(); nc_tick();
-    assert(ncr_set(0) == -2 && row == 1 && strstr(last_note, "Jason") && !strstr(last_note, "Lucia") && strstr(last_note, "wardrobe"));
-    clock_ms += NC_AGAIN;                                      /* too late: asked again */
-    assert(ncr_set(0) == -2 && row == 1);
-    clock_ms += NC_AGAIN - 1;                                  /* the second try goes through */
-    assert(ncr_set(0) == 0 && row == 0);
-    row = 1;
-    assert(ncr_set(0) == -2 && ncr_set(1) == 0 && ncr_set(0) == -2);   /* on in between starts over */
-    G->doing = 2;                                              /* not while a change is under way, however often */
-    assert(ncr_set(0) == -2 && ncr_set(0) == -2 && row == 1);
-    G->doing = 0; G->who[0].undressed = 0; clock_ms += NC_AGAIN;
-    assert(ncr_set(0) == 0 && row == 0);
+    unlink(NC_OLD);                                            /* a shorter list with nothing of the one before: that one is kept */
+    assert(!nc_write(NC_FILE, sample)); new_game(); nc_tick();
+    G->who[0].undressed = 0; wear(0, 0x700); nc_tick();        /* longer: replaced */
+    assert(!exists(NC_OLD));
+    G->who[0].version++; G->who[0].count = 1; G->who[0].list[0][0] = 0x700; G->who[0].version++;
+    nc_tick();                                                 /* shorter, one of the same pieces */
+    assert(!exists(NC_OLD));
+    wear(0, 0x800); nc_tick();
+    G->who[0].version++; G->who[0].count = 1; G->who[0].list[0][0] = 0x900; G->who[0].version++;
+    nc_tick();
+    nc_read();
+    assert(exists(NC_OLD) && !exists(NEW_FILE) && g_nc_disk[0].count == 1 && g_nc_disk[0].list[0][0] == 0x900);
+    assert(!rename(NC_OLD, NC_FILE)); nc_read();
+    assert(g_nc_disk[0].count == 4 && g_nc_disk[0].list[0][0] == 0x800 && nc_same(&g_nc_disk[1], &sample[1]));
+
+    /* row off: Jason is undressed, whoever is played, also from the file. It waits until he is dressed, then goes off by itself */
+    assert(!nc_write(NC_FILE, sample)); new_game(); nc_tick();
+    assert(ncr_set(0) == -2 && row == 1 && strstr(last_note, "Jason") && !strstr(last_note, "Lucia"));
+    nc_tick(); nc_tick();
+    assert(row == 1 && G->closing == 1);
+    assert(ncr_set(0) == -2 && row == 1 && strstr(last_note, "stays on"));   /* a second try takes it back */
+    nc_tick();
+    assert(row == 1 && !G->closing);
+    assert(ncr_set(0) == -2); nc_tick();
+    g_nc_closing = 0; g_nc_ready = 0; nc_tick();               /* the payload restarts meanwhile */
+    assert(row == 1 && G->closing == 1 && g_nc_closing == 1);
+    G->who[0].undressed = 0; G->doing = 3; nc_tick();          /* not while a change is under way */
+    assert(row == 1);
+    G->doing = 0; nc_tick();
+    assert(row == 0 && !stored && !g_cfg[0] && !g_on[0] && !G->closing && !g_nc_closing && strstr(last_note, "off"));
+    row = 1; nc_tick();
+    assert(ncr_set(0) == 0 && row == 0);                       /* nobody undressed: at once */
+    row = 1; before_off = press;                               /* a press just before the sites go back: on again, and it waits */
+    assert(ncr_set(0) == -2 && row == 1 && g_nc_closing == 1 && strstr(last_note, "Lucia"));
+    G->who[1].undressed = 0; nc_tick();
+    assert(row == 0);
 }
 
 int main(void) {
@@ -252,7 +281,7 @@ int main(void) {
     writing();
     ticking();
     reading();
-    puts("clothes.txt: round trip, garbage, oversized, cut off, failed writes, torn lists, row off");
+    puts("clothes.txt: round trip, garbage, oversized, cut off, failed writes, torn lists, the list before, row off");
     return 0;
 }
 #endif

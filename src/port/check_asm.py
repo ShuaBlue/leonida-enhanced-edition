@@ -28,7 +28,7 @@ def check_gyro(tmp, header):
 
 
 def check_undress(tmp, header):
-    """No clothing: the linked code and the three jumps into it."""
+    """No clothing: the linked code and the jumps and calls into it."""
     src = SRC / "undress"
     subprocess.run(["nasm", "-f", "elf64", "-o", "undress_stub.o", src / "stub.asm"], cwd=tmp, check=True)
     subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Os", "-ffreestanding", "-fpie",
@@ -42,9 +42,10 @@ def check_undress(tmp, header):
     names = subprocess.run(["nm", "undress.elf"], cwd=tmp, check=True, capture_output=True, text=True).stdout
     at = {f[2]: int(f[0], 16) for f in map(str.split, names.splitlines()) if len(f) == 3}
     rows = ROW.findall(header.split("struct pline gNC[] = {", 1)[1].split("};", 1)[0])
-    if (tmp / "undress.bin").read_bytes() != b"".join(bytes.fromhex(r[2]) for r in rows[:-3]):
+    entries = ("guard_entry", "pad_entry", "tick", "script_capture", "script_capture")
+    if (tmp / "undress.bin").read_bytes() != b"".join(bytes.fromhex(r[2]) for r in rows[:-len(entries)]):
         raise SystemExit("undress.c differs from gNC")
-    for (site, _, code), name in zip(rows[-3:], ("guard_entry", "pad_entry", "tick")):
+    for (site, _, code), name in zip(rows[-len(entries):], entries):
         if int(site, 16) + 5 + int.from_bytes(bytes.fromhex(code)[1:5], "little", signed=True) != at[name]:
             raise SystemExit(f"gNC: the site {site} does not lead to {name}")
     print("undress: code and jumps match gNC")
