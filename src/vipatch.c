@@ -3814,6 +3814,7 @@ static int patch_game(uint64_t base, int n) {
     for (int i = 0; i < n; i++)
         if (g_on[i] && in_own(&GROUPS[i])) g_own_pending = 1;
     if (dm_saved()) g_own_pending = 1;                  /* Dismemberment has no settings.txt line */
+    if (ws_needs_block(base)) g_own_pending = 1;        /* its mark is there, but none of its code */
     if (radio_wanted()) names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;

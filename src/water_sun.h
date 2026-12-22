@@ -52,17 +52,17 @@ static int ws_form(int k, const uint8_t *b) {
 }
 static int ws_state(int k, uint64_t at) {
     uint8_t b[8] = {0};
-    return phys_rw(at, b, sizeof b, 0) ? -1 : ws_form(k, b);
+    return own_gone(g_pid) || phys_rw(at, b, sizeof b, 0) ? -1 : ws_form(k, b);
 }
 static int ws_mark(uint32_t v) {
     uint32_t c = !v;
-    if (phys_rw(g_base + WS_MARK, &v, 4, 1) || phys_rw(g_base + WS_MARK, &c, 4, 0) || c != v) return -1;
+    if (own_gone(g_pid) || phys_rw(g_base + WS_MARK, &v, 4, 1) || phys_rw(g_base + WS_MARK, &c, 4, 0) || c != v) return -1;
     g_ws_mark = (int)v;
     return 0;
 }
 static int ws_put(uint64_t at, const uint8_t *v) {
     uint8_t c[4] = {0};
-    return phys_rw(at, (void *)(uintptr_t)v, 4, 1) || phys_rw(at, c, 4, 0) || memcmp(c, v, 4) ? -1 : 0;
+    return own_gone(g_pid) || phys_rw(at, (void *)(uintptr_t)v, 4, 1) || phys_rw(at, c, 4, 0) || memcmp(c, v, 4) ? -1 : 0;
 }
 /* Memory at va, zeros where a page is not mapped. */
 static void ws_read(uint64_t va, uint8_t *buf, size_t len) {
@@ -128,6 +128,7 @@ static int ws_search(void) {              /* 1 = a whole search is finished */
             g_ws_at = WS_RANGE[++g_ws_range][0];
         }
         if (g_ws_range && g_ws_at == WS_RANGE[0][0]) g_ws_at = WS_RANGE[0][1];     /* looked at first */
+        if (own_gone(g_pid)) return 0;            /* never through the page tables of a game that closed */
         ws_read(g_ws_at, buf, sizeof buf);
         ws_look(buf, g_ws_at);
         g_ws_at += WS_CHUNK;
@@ -187,6 +188,12 @@ static void ws_tick(void) {
     if (g_ws_tries != WS_TELL || g_ws_told) return;
     g_ws_told |= 1;
     notify("Water sun fix: the water shaders it knows are not in this game, so nothing was changed");
+}
+/* At the game's start: the fix is on, or an earlier payload run may have left patched shaders in this game. */
+static int ws_needs_block(uint64_t base) {
+    int i = cfg_index("Water sun fix");
+    uint32_t m = 0;
+    return i >= 0 && (g_on[i] || (!phys_rw(base + WS_MARK, &m, 4, 0) && m == 1));
 }
 static int wsr_get(void) { int i = cfg_index("Water sun fix"); return i < 0 ? -1 : g_on[i]; }
 static int wsr_set(int v) {               /* ws_tick does the rest within 50 ms */

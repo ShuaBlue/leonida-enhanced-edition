@@ -23,10 +23,13 @@ static uint8_t *mem(uint64_t a, size_t n) {
     for (int i = 0; i < 2; i++) if (a >= AT[i] && a + n <= AT[i] + sizeof gpu[i]) return gpu[i] + (a - AT[i]);
     return NULL;
 }
+static int g_pid = 1, gone, gone_after = -1;    /* the game closes at the nth look */
+static int own_gone(int pid) { (void)pid; if (gone_after >= 0 && !gone_after--) gone = 1; return gone; }
 static uint64_t hole;                          /* the start of a 16 KB page that is not mapped */
 /* As vipatch.c's: piece by piece, and what came before a missing page is already copied when it fails. */
 static int phys_rw(uint64_t a, void *b, size_t n, int wr) {
     uint8_t *p = b;
+    assert(!gone);                                /* nothing through a closed game's page tables */
     for (size_t c; n; a += c, p += c, n -= c) {
         c = 0x4000 - (size_t)(a & 0x3FFF);
         if (c > n) c = n;
@@ -99,6 +102,25 @@ int main(void) {
     plant(0, at[0]); plant(1, at[1]); plant(2, at[2]);
     wsr_set(1); run(120000); assert(count(1) == 32 && g_ws_more == 11);
     wsr_set(0); run(120000); assert(!patched());
+
+    /* The game closes at any point of a search or a write: nothing is read or written after that. */
+    for (int n = 0; n < 12000; n += n < 40 ? 1 : 997) {
+        memset(gpu, 0, sizeof gpu); mark = 0; gone = 0; gone_after = -1; ws_reset();
+        for (int k = 0; k < 4; k++) plant(k, at[k]);
+        g_on[0] = 1; gone_after = n;
+        for (int i = 0; i < 100000 && !gone && !g_ws_done; i++) { clk += 50; ws_tick(); }
+        assert(gone || g_ws_done);
+    }
+    gone_after = -1; gone = 0; ws_reset();
+    for (int n = 0; n < 12; n++) {                                              /* and during the writes themselves */
+        gone = 0; gone_after = -1; run(120000); assert(g_ws_done);
+        gone_after = n; ws_all(0); gone = 0; gone_after = -1; ws_all(1);
+    }
+    /* The own block: asked for when the fix is on, or when an earlier run left its mark. */
+    g_on[0] = 1; mark = 0; assert(ws_needs_block(g_base));
+    g_on[0] = 0; assert(!ws_needs_block(g_base));
+    mark = 1; assert(ws_needs_block(g_base));
+    wsr_set(1); run(120000); wsr_set(0); run(120000); assert(!mark && !patched());
 
     memset(gpu, 0, sizeof gpu); nears = notes = writes = 0;                     /* another build: other registers */
     for (int k = 0; k < 4; k++) { plant(k, at[k]); *mem(at[k] + 8, 1) ^= 1; }
