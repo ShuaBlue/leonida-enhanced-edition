@@ -1,25 +1,34 @@
 ; Menu Music row, Radio (own memory block 0xE824000): the radio the player had on plays on in the pause menu and on the
 ; map. The game pauses two things a station needs there: its tracks (audio timer 2), and the sounds that carry it from
 ; its mixer channel to the speakers (timer 0, with the world's sounds). With these four hooks the tracks run on while
-; the player's own radio plays, and of the sounds on timer 0 only the player's own station. The world, other cars'
-; radios and the score (timer 3) stay paused, and with the radio off everything pauses as in the game.
+; the player's own radio plays, and of the sounds on timer 0 only the player's own station is not paused. The world,
+; other cars' radios and the score (timer 3) stay paused, and with the radio off everything pauses as in the game.
+; The station's sounds are not updated in the menu either: the menu's mix scene turns the radio's category down to
+; silence, and an update would take that volume in. So they keep the voice and the volume they had when it opened, and
+; a sound the game has paused already is heard again only after the menu (Radio picked in the open menu).
 ;
 ; HEARD: set to HOLD each time the radio update sees the player's emitter playing with a level above 0 (read before the
 ; menu fade), counted down once per audio update: 0 a few frames after the radio went off. The game's own state for this
 ; (radio +0xF90) cannot be used: it is 0 in the menu.
 ; MENU: 1 if the game's last timer 3 test saw a pause menu or the map open.
-; KEEP: the player's own station sounds, 3 pointers. Only compared, never read through: a stale one is harmless.
 ; SWEEP: set to HOLD when a sound leaves KEEP (the player's emitter changed), counted down once per audio update. A sound
 ; that was kept running is not on its first paused update any more, so the game would never pause it: while SWEEP runs,
 ; every paused sound gets its Pause again, which does nothing to a sound that has had it.
+; PLAY: 1 if the player's own sounds are not to be paused.
+; WAIT: audio updates left in which a pause counts as the menu's, set to LAG while the world runs. The menu may be seen
+; later than the pause, and a sound paused in between would stay silent.
+; KEEP: the player's own station sounds, 3 pointers. Only compared, never read through: a stale one is harmless.
 ; All are only written here (vipatch.c mm_set zeroes them before the hooks go in).
 BITS 64
 %define CAVE  0xE824000
 %define HEARD 0xE824200
 %define MENU  0xE824201
 %define SWEEP 0xE824202
+%define PLAY  0xE824203
+%define WAIT  0xE824204
 %define KEEP  0xE824208
 %define HOLD  8
+%define LAG   4
 ORG CAVE
 %define R(a) [rel $$ + ((a) - CAVE)]
 
@@ -78,23 +87,37 @@ ORG CAVE
     cmp byte R(HEARD), 0
     je .paused
     dec byte R(HEARD)
-    call 0xE3A8A0
-    or al, R(MENU)
-    jz .paused
+    mov al, R(0xE6BF620)          ; timer 0 and the two pause bytes: 0 if the world runs
+    or al, R(0xE6B5E20)
+    or al, R(0xE674DB2)
+    jnz .menu
+    mov byte R(WAIT), LAG
+    jmp .play
+.menu:
     mov rax, R(0xD61BA08)
     cmp dword [rax], 2            ; photo mode is not the menu: paused as in the game
     je .paused
+    call 0xE3A8A0
+    or al, R(MENU)
+    jnz .play
+    cmp byte R(WAIT), 0
+    je .paused
+    dec byte R(WAIT)
+.play:
+    mov byte R(PLAY), 1
     movzx esi, byte R(0xE6B5E21)  ; what the game uses when neither byte is set: this one always pauses
     jmp 0x6596E55
 .paused:
+    mov byte R(PLAY), 0
     mov esi, 1
     jmp 0x6596E55
 
 ; Sound update 0x6CE020, at 0x6CE164 (5 B, movzx eax, byte [rdi+rcx+0x20]): the paused state of the timer of the sound
 ; r11, timer n at rdi + n * 0x20 + 8, rcx = n * 0x20. A paused sound is not updated, and on the first paused update the
-; game calls its Pause, which stops its mixer source. The player's own sounds go with timer 2, their station's clock.
-; eax and the flags are free (both are set next), r14 is where the game sets it on its way to that call.
-    times 0x110 - ($ - $$) int3
+; game calls its Pause, which stops its mixer source. The player's own sounds go on past that call as long as timer 2,
+; their station's clock, runs. eax and the flags are free (both are set next, 0x6D0E2B is the way of a sound paused
+; before), r14 is where the game sets it on its way to that call.
+    times 0x150 - ($ - $$) int3
     movzx eax, byte [rdi + rcx + 0x20]
     test al, al
     jz .back
@@ -109,14 +132,10 @@ ORG CAVE
 .back:
     jmp 0x6CE169
 .own:
-    cmp byte R(HEARD), 0
-    je .stop
-    cmp byte R(MENU), 0
+    cmp byte R(PLAY), 0
     je .stop
     cmp byte [rdi + 2 * 0x20 + 0x20], 0
-    jne .stop
-    xor eax, eax
-    jmp 0x6CE169
+    je 0x6D0E2B
 .stop:                            ; the radio stopped or moved on with the menu open: this may not be the first paused
     lea r14, [rdi + rcx + 8]      ; update, and a second Pause does nothing
     jmp 0x6D0E09

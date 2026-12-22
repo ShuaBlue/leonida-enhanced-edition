@@ -3461,7 +3461,7 @@ static int rfr_set(int v) {
 }
 /* Menu Music row: 0 the game's, 1 off (gMM), 2 the radio plays on (gMM and the hooks gMR) */
 #define MR_N (int)(sizeof gMR / sizeof gMR[0])
-#define MR_S 0xE824200u                                /* asm/menu_radio.asm: u8 HEARD, u8 MENU, u8 SWEEP, 3 pointers KEEP */
+#define MR_S 0xE824200u                                /* asm/menu_radio.asm: u8 HEARD, MENU, SWEEP, PLAY, WAIT, 3 pointers KEEP */
 static int mm_get(void) {
     int off = live_get("Menu music off"), radio = live_get("Menu music radio");
     return off < 0 || radio < 0 || (radio && !off) ? -1 : off + radio;
@@ -3471,7 +3471,7 @@ static int mm_set(int v) {
     if (mm_get() < 0) return -1;
     if (v < 2) {
         /* the sound update's hook (the last line) goes a moment later: audio timer 2 is the game's again, and in an open
-           menu the hook then pauses the station sound it kept running, which the game itself would not do any more */
+           menu the hook then pauses the station sound it kept from it, which the game itself would not do any more */
         if (live_get("Menu music radio")) {
             if (live_write(gMR, MR_N - 1, 0)) return -1;
             usleep(200000);
