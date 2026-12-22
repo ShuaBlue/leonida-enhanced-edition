@@ -6,7 +6,7 @@
 #include <string.h>
 
 /* The game's cash screens as the UI scripts keep them, for 01.003.001. The offsets and rules of the ATM and of BuckMe
-   come from their own script code (UI module dump of 2026-12-21, notes/ee210-cash.md). Every object is read in full and
+   come from their own script code (UI module dump of 2026-12-21). Every object is read in full and
    an inconsistent snapshot is refused before any input is handled. */
 #define CA_MAX_AMT 100000000
 

@@ -3514,7 +3514,7 @@ static void orow_tick(void) {
         int failed = cur < 0 ? -1 : 0;                     /* cur < 0: the game's bytes are neither ours nor its own */
         if (!failed && r->get && (int)v != cur) failed = r->set((int)v);
         if (failed) {                                      /* not switched: the row goes back */
-            lg("%s row: %s FAILED (state %d)", r->name, or_val(r, (int)v), cur);
+            lg("%s row: %s %s (state %d)", r->name, or_val(r, (int)v), failed == -2 ? "not possible right now" : "FAILED", cur);
             if (failed != -2) notify("%s: not switched (see payload.log)", r->name);
             int back = r->get ? r->get() : cur;
             v = (uint32_t)(back < 0 ? g_or_last[i] : back);
@@ -3823,6 +3823,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             usleep((useconds_t)(wait < nap ? wait : nap) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             if (!g_ca.drive) ws_tick();
+            if (g_own_gone) { alive = 0; break; }                  /* it closed during the shader search */
             if (!g_own) continue;
             if (ported(gCA)) ca_fast();
             if (g_ca.drive && now_ms() < pad_at) continue;         /* the 50 ms ticks keep their own clock */
@@ -3859,7 +3860,7 @@ static int patch_game(uint64_t base, int n) {
         if (g_on[i] && in_own(&GROUPS[i])) g_own_pending = 1;
     if (dm_saved()) g_own_pending = 1;                  /* Dismemberment has no settings.txt line */
     if (ws_needs_block(base)) g_own_pending = 1;        /* its mark is there, but none of its code */
-    if (radio_wanted()) names_site_reset(base);
+    names_site_reset(base);                             /* also with Custom radio off: an earlier run may have left its jump */
 
     int ok = 0, already = 0, skipped = 0, later = 0;
     int st[48], xi = -1, xr = 0;   /* Close game fix: its group index once written in the wait below, apply result */

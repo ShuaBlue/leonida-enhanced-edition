@@ -27,7 +27,7 @@ _Static_assert(offsetof(struct wr_block, target) == 0x20 && offsetof(struct wr_b
 
 struct wr_view { struct wr_block w; int32_t over, owned, offset; float fraction; int64_t clock; };
 struct wr_state {
-    int want, clear, have;        /* the type last asked for; quiet polls; ofs / clock hold a sample */
+    int want, clear, have;        /* the type last asked for; quiet polls; offset / fraction / clock hold a sample */
     int32_t offset, forced; float fraction; int64_t clock;
 };
 enum wr_action { WR_WAIT, WR_BUSY, WR_SET, WR_RELEASE };
