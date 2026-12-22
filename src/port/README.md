@@ -77,7 +77,7 @@ with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
 The eight deferred settings that use the shared block, the colour filter,
-Dismemberment and the World rows' hook have a separate check. Of 177 rows, 28
-have file bytes and 149 expect runtime storage. The ATM and colour filter tests
+Dismemberment and the World rows' hook have a separate check. Of 179 rows, 28
+have file bytes and 151 expect runtime storage. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
 extract before relying on these comparisons.

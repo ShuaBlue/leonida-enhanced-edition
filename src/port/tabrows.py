@@ -122,7 +122,7 @@ ROWS = [
      "/data/leonida-ee/store.txt).", "system", 0x3DE, 0),
     (42, "vip_no_clothing", "No Clothing",
      "Hold R3 and press D-pad Up, on foot or driving: Jason or Lucia takes the clothes off, and the same again puts them "
-     "back on. Get dressed before you save or close the game.", "world", 0x3DC, 0),
+     "back on, also after loading a save or a restart.", "world", 0x3DC, 0),
     (43, "vip_gore_bodies", "Gore Dead Bodies",
      "Limbs can still be shot off long after someone died. The game stops that after 10 seconds.", "world", 0x3DB, 0),
     (44, "vip_dismemberment", "Dismemberment",

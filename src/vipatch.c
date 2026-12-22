@@ -3387,27 +3387,116 @@ static int gdr_get(void) { return live_get("Gore dead bodies"); }
 static int gdr_set(int v) { return live_set("Gore dead bodies", v); }
 static int exr_get(void) { return live_get("Explosion dismemberment"); }
 static int exr_set(int v) { return live_set("Explosion dismemberment", v); }
-/* No clothing (gNC, undress/undress.c). The counters of its state go to the log, so a press that did nothing shows. */
-#define NC_S 0xE813000u
-struct ncst { uint32_t frame, held, hide, pressed, handled, pressed_at, undressed, dressed, refused, blocked, let_through, bare; };
-static struct ncst g_nc;
+/* No clothing (gNC, undress/undress.c). The game side keeps the clothes each character wore last as a list; nc_tick stores it
+   in clothes.txt within a second (nothing comes off before that) and puts it back in a new game, so a save made undressed
+   can be dressed again. Counters go to the log. */
+#define NC_S      0xE813000u
+#define NC_FILE   DIR_ "/clothes.txt"
+#define NC_PIECES 40
+struct ncwho { uint32_t version, stored, count, least, ped, dressed, bare, kept_off, frame, script, list[NC_PIECES][3]; };
+struct ncst {
+    uint32_t frame, held, hide, pressed, handled, pressed_at, undressed, dressed, refused, blocked, let_through;
+    uint32_t ready, ticked, calls, clothes, worn, loaded, empty, flight, flight_at, committing, early, failed, blocked_late;
+    uint32_t rest[(0x200 - 0x60) / 4];
+    struct ncwho who[2];
+};
+_Static_assert(offsetof(struct ncst, loaded) == 0x40 && offsetof(struct ncst, blocked_late) == 0x5C &&
+               offsetof(struct ncst, who) == 0x200 && sizeof(struct ncst) == 0x610, "undress.c struct state");
+static const char *const NC_WHO[2] = { "Jason", "Lucia" };
+static struct ncst g_nc;                           /* as last read */
+static struct ncwho g_nc_disk[2];                  /* count, least and list as in clothes.txt */
+static int g_nc_ready;                             /* 0 = not looked at in this game yet, 1 = running, -1 = store failed */
 static int ncr_get(void) { return g_own ? live_get("No clothing") : -1; }
 static int ncr_set(int v) {
-    uint32_t bare = 0;
-    if (!v && !phys_rw(g_base + NC_S + offsetof(struct ncst, bare), &bare, 4, 0) && bare) {
-        lg("No clothing row: off refused, the player is undressed");
-        notify("No clothing: get dressed first (R3 + D-pad Up), then switch it off");
-        return -2;
-    }
+    struct ncst s;
+    if (!v && !phys_rw(g_base + NC_S, &s, sizeof s, 0))
+        for (int n = 0; n < 2; n++) {
+            if (!s.who[n].bare) continue;
+            lg("No clothing row: off refused, %s is undressed", NC_WHO[n]);
+            notify("No clothing: %s has to get dressed first (hold R3, press D-pad Up), then switch it off", NC_WHO[n]);
+            return -2;
+        }
     return live_set("No clothing", v);
+}
+/* clothes.txt: per character a line "Jason <count> <least>", then <count> lines of three hex words */
+static void nc_read(void) {
+    memset(g_nc_disk, 0, sizeof g_nc_disk);
+    FILE *f = fopen(NC_FILE, "r");
+    if (!f) return;
+    for (int n = 0; n < 2; n++) {
+        struct ncwho *w = &g_nc_disk[n];
+        char name[8]; unsigned count = 0, least = 0, i = 0;
+        if (fscanf(f, "%7s %u %u", name, &count, &least) != 3 || strcmp(name, NC_WHO[n]) || count > NC_PIECES) { lg(NC_FILE ": not readable from %s on", NC_WHO[n]); break; }
+        for (; i < count; i++) if (fscanf(f, "%x %x %x", &w->list[i][0], &w->list[i][1], &w->list[i][2]) != 3) break;
+        if (i < count) { memset(w, 0, sizeof *w); lg(NC_FILE ": %s's list is cut off", NC_WHO[n]); break; }
+        w->count = count; w->least = least;
+    }
+    fclose(f);
+}
+static int nc_write(const struct ncwho *who) {     /* a new file, then renamed: never half a list */
+    FILE *f = fopen(NC_FILE ".new", "w");
+    if (!f) return -1;
+    int r = 0;
+    for (int n = 0; n < 2; n++) {
+        r |= fprintf(f, "%s %u %u\n", NC_WHO[n], who[n].count, who[n].least) < 0;
+        for (uint32_t i = 0; i < who[n].count; i++)
+            r |= fprintf(f, "%08x %08x %08x\n", who[n].list[i][0], who[n].list[i][1], who[n].list[i][2]) < 0;
+    }
+    r |= fclose(f) != 0;
+    if (!r && !rename(NC_FILE ".new", NC_FILE)) return 0;
+    unlink(NC_FILE ".new");
+    return -1;
+}
+static int nc_same(const struct ncwho *a, const struct ncwho *b) {
+    return a->count == b->count && a->least == b->least && !memcmp(a->list, b->list, a->count * sizeof a->list[0]);
 }
 static void nc_tick(void) {
     struct ncst s;
-    if (phys_rw(g_base + NC_S, &s, sizeof s, 0)) return;
-    if (s.undressed != g_nc.undressed || s.dressed != g_nc.dressed || s.refused != g_nc.refused ||
+    if (ncr_get() != 1 || phys_rw(g_base + NC_S, &s, sizeof s, 0)) return;
+    if (!g_nc_ready) {
+        nc_read();
+        if (!s.loaded) {                           /* a new game: the stored lists go in before the game side starts */
+            for (int n = 0; n < 2; n++) {
+                s.who[n].count = g_nc_disk[n].count; s.who[n].least = g_nc_disk[n].least;
+                memcpy(s.who[n].list, g_nc_disk[n].list, sizeof s.who[n].list);
+            }
+            s.loaded = 1;
+            if (phys_rw(g_base + NC_S + offsetof(struct ncst, who), s.who, sizeof s.who, 1) ||
+                phys_rw(g_base + NC_S + offsetof(struct ncst, loaded), &s.loaded, 4, 1)) return;
+            lg("No clothing: stored clothes: Jason %u, Lucia %u pieces", s.who[0].count, s.who[1].count);
+        }
+        g_nc = s;
+        g_nc_ready = 1;
+    }
+    struct ncwho next[2];
+    uint32_t version[2];
+    int changed = 0;
+    for (int n = 0; n < 2; n++) {                  /* a list caught while it changes waits for the next second */
+        uint32_t again = 0;
+        version[n] = s.who[n].version;
+        int whole = !(version[n] & 1) && s.who[n].count <= NC_PIECES &&
+                    !phys_rw(g_base + NC_S + offsetof(struct ncst, who) + (uint32_t)n * sizeof(struct ncwho), &again, 4, 0) && again == version[n];
+        next[n] = whole ? s.who[n] : g_nc_disk[n];
+        if (!whole) version[n] = s.who[n].stored;
+        changed |= !nc_same(&next[n], &g_nc_disk[n]);
+    }
+    if (changed && nc_write(next)) {
+        if (g_nc_ready > 0) { lg("No clothing: " NC_FILE " NOT written: nobody gets undressed"); notify("No clothing: the clothes could not be stored (see payload.log), so it stays off"); }
+        g_nc_ready = -1;
+    } else {
+        g_nc_ready = 1;
+        for (int n = 0; n < 2; n++) {
+            g_nc_disk[n] = next[n];
+            if (s.who[n].stored != version[n])
+                phys_rw(g_base + NC_S + offsetof(struct ncst, who) + (uint32_t)n * sizeof(struct ncwho) + offsetof(struct ncwho, stored), &version[n], 4, 1);
+        }
+    }
+    if (s.undressed != g_nc.undressed || s.dressed != g_nc.dressed || s.refused != g_nc.refused || s.failed != g_nc.failed ||
         s.blocked != g_nc.blocked || s.let_through != g_nc.let_through)
-        lg("No clothing: undressed %u, dressed %u, refused %u; script outfits kept off %u, let through %u",
-           s.undressed, s.dressed, s.refused, s.blocked, s.let_through);
+        lg("No clothing: undressed %u, dressed %u, refused %u, loads failed %u; script outfits kept off %u, let through %u",
+           s.undressed, s.dressed, s.refused, s.failed, s.blocked, s.let_through);
+    if (s.empty != g_nc.empty) notify("No clothing: no clothes known to put back on. Use a wardrobe once, then it works.");
+    if (s.blocked_late && !g_nc.blocked_late) notify("The game wanted to change the outfit. Hold R3 and press D-pad Up to get dressed.");
     g_nc = s;
 }
 static int wfr_get(void) { int i = cfg_index("Weather fix"); return i < 0 ? -1 : g_on[i]; }
@@ -3606,6 +3695,7 @@ static void dm_tick(void) {
         int r = dm_apply(v);
         g_dm = r ? 0 : (int)v;
         if (v) lg("Dismemberment: %u%%%s", v, r ? " NOT applied (bytes not as expected)" : "");
+        if (r) notify("Dismemberment: not switched on (see payload.log)");
     }
     if (!g_tab_ready || !row_here(OWNTOG_TITLE_44, joaat_l("vip_dismemberment"))) { g_dm_row = -1; return; }
     uint32_t v = (uint32_t)g_dm;
@@ -3778,7 +3868,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     const int steering = cfg_index("Smooth steering");
     int steering_seen = 0;
-    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
+    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_nc_ready = 0; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
