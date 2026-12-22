@@ -1,4 +1,4 @@
-/* LEONIDA > World: Weather, Time of Day and Season. The rows are our own u32 values in the game's memory (0 = the
+/* LEONIDA > World: Weather and Time of Day. The rows are our own u32 values in the game's memory (0 = the
    game's choice), so they start at 0 in every game and a payload restart finds them again. The game's weather thread
    carries out weather and clock requests (asm/weather_req.asm); its hook is in the game only while they are needed.
    A mission's weather wins: while a script pins, blends, holds or shifts the weather, nothing is written, and the
@@ -60,37 +60,6 @@ static enum wr_action wr_decide(struct wr_state *s, const struct wr_view *v, int
     return WR_SET;
 }
 
-/* Season: 1..4 = the story's own cycle of that season. A script that selects a pair the story never uses (a mission's
-   own cycle) keeps it until it goes back to a story pair. */
-static const uint8_t SN_STEP[5] = { 0, 4, 2, 1, 0 };   /* row value -> wf_story: Winter 1, Spring 1, Summer 0, Autumn 0 */
-struct sn_state { int want, clear, back; struct wf_pair home; };   /* home: the pair to go back to, valid if back */
-static int sn_story(uint32_t set, uint32_t cycle) {
-    for (int i = 0; i < WF_STEPS; i++) if (wf_story[i].set == set && wf_story[i].cycle == cycle) return 1;
-    return 0;
-}
-/* w: a complete sample (weather_runtime.h), its pin -1 while the pin is the Weather row's; goal: the row's pair.
-   1 = write *to. */
-static int sn_decide(struct sn_state *s, const struct wf_sample *w, int row, struct wf_pair goal, struct wf_pair *to) {
-    if (!row && !s->want && !s->back) return 0;
-    if (w->pin >= 0 || w->target >= 0 || w->hold || !sn_story(w->set_name, w->cycle_name)) {
-        if (row) s->want = row;
-        s->clear = 0;
-        return 0;
-    }
-    if (!row) {                                    /* back to the story's season, or to the one the row replaced */
-        if (w->step < WF_STEPS) s->home = w->want;
-        else if (!s->back) { s->want = 0; return 0; }
-        *to = s->home;
-        return !wf_same(w->active, *to) || (s->want = s->back = 0);
-    }
-    if (!s->back) { s->home = w->active; s->back = 1; }
-    if (wf_same(w->active, goal)) { s->want = row; s->clear = 0; return 0; }
-    if (s->want == row && ++s->clear < WR_BACK) return 0;
-    s->want = row; s->clear = 0;
-    *to = goal;
-    return 1;
-}
-
 /* A new row value counts once it stands still for a poll, so scrolling to 13 does not run through twelve weathers. A
    value already there at the first look is from before a payload restart: it is in use. */
 struct row_pick { uint32_t seen, used; int have; };
@@ -109,24 +78,22 @@ static const char *const WR_KEY[18] = { NULL, "am_sunny", "am_clear", "am_scatte
 static const char *const WR_NAME[18] = { "the game's weather", "Sunny", "Clear", "Scattered clouds", "Clouds", "Overcast",
     "Haze", "Misty", "Fog", "Drizzle", "Showers", "Rain", "Heavy rain", "Thunderstorm", "Tropical storm", "Hurricane",
     "Hail", "Sandstorm" };
-static const char *const SN_NAME[5] = { "the story's season", "Winter", "Spring", "Summer", "Autumn" };
 static struct wr_state g_wr;
-static struct sn_state g_sn;
-static struct row_pick g_wr_row, g_td_row, g_sn_row;
-/* a script has the weather, and the player was told since the last pick; the type of a request on its way; it was
-   refused last time (logged once) */
-static int g_wr_busy, g_wr_told, g_wr_asked, g_wr_refused;
+static struct row_pick g_wr_row, g_td_row;
+static int g_wr_busy, g_wr_told;  /* a script has the weather, and the player was told since the last pick */
+static int g_wr_asked, g_wr_refused;   /* the row value of a request on its way (0 none); refused last time (logged once) */
+static int g_wr_shown;            /* the pick was announced: once, and again after a script's weather */
+static uint32_t g_wr_sets;        /* wr_box.sets when the request went out */
+static int g_wr_stuck;            /* the hook could not be taken out (logged once) */
 static void world_reset(void) {
     wr_init(&g_wr);
-    memset(&g_sn, 0, sizeof g_sn);
-    memset(&g_wr_row, 0, sizeof g_wr_row); memset(&g_td_row, 0, sizeof g_td_row); memset(&g_sn_row, 0, sizeof g_sn_row);
-    g_wr_busy = g_wr_told = g_wr_refused = 0; g_wr_asked = -1;
+    memset(&g_wr_row, 0, sizeof g_wr_row); memset(&g_td_row, 0, sizeof g_td_row);
+    g_wr_busy = g_wr_told = g_wr_asked = g_wr_refused = g_wr_shown = g_wr_stuck = 0;
 }
 static int wr_box_read(struct wr_box *b) { return !g_own || cf_prd(NULL, g_base + WR_BOX, b, sizeof *b); }
 /* The type the Weather row has pinned in this game, -1 = none. */
 static int wr_owned(void) { struct wr_box b; return wr_box_read(&b) ? -1 : (int)b.owned - 1; }
 static int wr_active(void) { return g_wr_row.used != 0; }
-static int sn_active(void) { return g_sn.want || g_sn.back; }
 
 /* The hook goes in with the first request and out when no row needs it. 0 = in the wanted state. */
 static int wr_hook(int on) {
@@ -134,14 +101,14 @@ static int wr_hook(int on) {
     if (st == on) return 0;
     return st < 0 || live_write(gWR, 2, on) ? -1 : 0;
 }
-static int wr_type(uint32_t row) {                /* the row value's weather type by name, -1 = not in this game */
+static int wr_type(uint32_t row) {                /* the row value's weather type by name, -1 = no table yet, -2 = not in it */
     static uint8_t t[512 * 0x38];
     uint32_t n, h = joaat_l(WR_KEY[row]), name;
     uint64_t p;
     if (cf_prd(NULL, g_base + W_, &n, 4) || !n || n > 512 || cf_prd(NULL, g_base + W_ + 0x38, &p, 8) || !p ||
         cf_prd(NULL, p, t, n * 0x38ull)) return -1;
     for (uint32_t i = 0; i < n; i++) { memcpy(&name, t + i * 0x38, 4); if (name == h) return (int)i; }
-    return -1;
+    return -2;
 }
 /* Row value, clamped to its maximum; -1 = the row is not in the game (no tab). */
 static int row_get(uint32_t title, const char *key, uint32_t val, uint32_t max) {
@@ -150,12 +117,13 @@ static int row_get(uint32_t title, const char *key, uint32_t val, uint32_t max) 
     if (v > max) { v = max; cf_pwr(NULL, g_base + val, &v, 4); }
     return (int)v;
 }
-static void row_off(uint32_t val, const char *name) {
+static void row_off(uint32_t val, const char *name, const char *why) {
     uint32_t z = 0;
     cf_pwr(NULL, g_base + val, &z, 4);
-    lg("%s row: another mod changed the weather code: not available in this game", name);
-    notify("%s: not available, another mod changed the game's weather code", name);
+    lg("%s row: not available: %s", name, why);
+    notify("%s: not available, %s", name, why);
 }
+#define WR_TAKEN "another mod changed the game's weather code"
 /* A request: its fields first, the word the game waits for last. */
 static int wr_ask(uint32_t req, int type, int expect) {
     int32_t f[2] = { type, expect };
@@ -176,22 +144,23 @@ static void weather_row(const struct wr_box *b) {
     if (row_changed(&g_wr_row, (uint32_t)row)) {
         lg("Weather row: %s", WR_NAME[row]);
         if (!row) notify("Weather: %s", WR_NAME[0]);
-        g_wr_told = 0;
+        g_wr_told = g_wr_shown = 0;
     }
     if (b->req) return;                            /* the last request waits for the game's next weather update */
     uint32_t used = g_wr_row.used;
-    if (!used && !b->owned && g_wr_asked < 0) { wr_init(&g_wr); g_wr_busy = 0; return; }
+    if (!used && !b->owned && !g_wr_asked) { wr_init(&g_wr); g_wr_busy = 0; return; }
     struct wr_view v;
-    if (g_wr_asked >= 0) {
-        int done = b->owned == (uint32_t)g_wr_asked + 1;
-        if (done) notify("Weather: %s", WR_NAME[used]);
-        else if (!g_wr_refused) lg("Weather row: the game changed its weather at that moment: asked again later");
+    if (g_wr_asked) {
+        int done = b->sets != g_wr_sets;
+        if (done && (uint32_t)g_wr_asked == used && !g_wr_shown) { g_wr_shown = 1; notify("Weather: %s", WR_NAME[used]); }
+        else if (!done && !g_wr_refused) lg("Weather row: the game changed its weather at that moment: asked again later");
         g_wr_refused = !done;
-        g_wr_asked = -1;
+        g_wr_asked = 0;
     }
     if (wr_view_read(&v, b)) return;               /* not loaded yet */
     int type = used ? wr_type(used) : -1;
-    if (used && type < 0) return;                  /* the weather table is being loaded */
+    if (used && type == -1) return;                /* the weather table is being loaded */
+    if (used && type < 0) { row_off(OWNTOG_VAL_46, WR_NAME[used], "this game does not have that weather"); g_wr_row.used = 0; return; }
     enum wr_action a = wr_decide(&g_wr, &v, type);
     if ((a == WR_BUSY) != g_wr_busy) {
         g_wr_busy = a == WR_BUSY;
@@ -199,13 +168,14 @@ static void weather_row(const struct wr_box *b) {
                      : "Weather row: the game let go (pin %d target %d hold %d override %d): %s again",
            v.w.pin, v.w.target, v.w.hold, v.over, WR_NAME[used]);
     }
+    if (g_wr_busy) g_wr_shown = 0;
     if (g_wr_busy && !g_wr_told) {
         g_wr_told = 1;
         notify("Weather: the game sets its own now (a mission?). %s follows after it.", WR_NAME[used]);
     }
     if (a != WR_SET && a != WR_RELEASE) return;
     if (wr_hook(1)) {
-        if (a == WR_SET) { row_off(OWNTOG_VAL_46, "Weather"); g_wr_row.used = 0; return; }
+        if (a == WR_SET) { row_off(OWNTOG_VAL_46, "Weather", WR_TAKEN); g_wr_row.used = 0; return; }
         int32_t none = -1;                         /* no way in for a request: the pin itself, then our mark */
         uint32_t z = 0;
         if (v.w.pin == v.owned) cf_pwr(NULL, g_base + WF_PINNED, &none, 4);
@@ -213,58 +183,28 @@ static void weather_row(const struct wr_box *b) {
         return;
     }
     if (wr_ask(a == WR_SET ? 1 : 2, type, v.w.pin)) { lg("Weather row: request not written"); return; }
-    if (a == WR_SET) g_wr_asked = type;
+    if (a == WR_SET) { g_wr_asked = (int)used; g_wr_sets = b->sets; }
     lg(a == WR_SET ? "Weather row: %s, type %d (was %d / %d, pin %d)" : "Weather row: released (%s, %d; was %d / %d, pin %d)",
        WR_NAME[used], type, v.w.cur, v.w.next, v.w.pin);
 }
 static void time_row(void) {
-    int row = row_get(OWNTOG_TITLE_47, "vip_time_of_day", OWNTOG_VAL_47, 24);
+    int row = row_get(OWNTOG_TITLE_47, "vip_time_of_day", OWNTOG_VAL_47, 23);
     if (row < 0) return;
     if (!row_changed(&g_td_row, (uint32_t)row) || !row) return;
-    uint32_t hour = (uint32_t)row % 24, ask = hour + 1;
-    if (wr_hook(1)) { row_off(OWNTOG_VAL_47, "Time of Day"); g_td_row.used = 0; return; }
+    uint32_t ask = (uint32_t)row + 1;
+    if (wr_hook(1)) { row_off(OWNTOG_VAL_47, "Time of Day", WR_TAKEN); g_td_row.used = 0; return; }
     if (cf_pwr(NULL, g_base + WR_BOX + offsetof(struct wr_box, time), &ask, 4)) { lg("Time of Day row: request not written"); return; }
-    lg("Time of Day row: %02u:00", hour);
-    notify("Time of day: %02u:00", hour);
-}
-static int sn_pair(int step, struct wf_pair *p) {  /* where that story season is in the game's tables; 0 = found */
-    struct wf_set sets[WF_SEASONS];
-    struct wf_cycle cycles[8];
-    uint64_t table;
-    if (cf_prd(NULL, g_base + WF_SETS, &table, 8) || !table || cf_prd(NULL, table, sets, sizeof sets)) return -1;
-    for (unsigned i = 0; i < WF_SEASONS; i++) {
-        if (sets[i].name != wf_story[step].set) continue;
-        if (!sets[i].n || sets[i].n > 8 || cf_prd(NULL, sets[i].cycles, cycles, sets[i].n * sizeof *cycles)) return -1;
-        for (unsigned k = 0; k < sets[i].n; k++)
-            if (cycles[k].name == wf_story[step].cycle) { *p = (struct wf_pair){ i, k }; return 0; }
-    }
-    return -1;
-}
-static void season_row(void) {
-    int row = row_get(OWNTOG_TITLE_48, "vip_season", OWNTOG_VAL_48, 4);
-    if (row < 0) return;
-    if (row_changed(&g_sn_row, (uint32_t)row)) {
-        lg("Season row: %s", SN_NAME[row]);
-        notify("Season: %s", SN_NAME[row]);
-    }
-    row = (int)g_sn_row.used;
-    if (!row && !sn_active()) return;
-    struct wf_sample w;
-    struct wf_pair goal = {0, 0}, to, back;
-    uint64_t zero = 0;
-    if (wf_sample_read(&w) || (row && sn_pair(SN_STEP[row], &goal)) || !sn_decide(&g_sn, &w, row, goal, &to)) return;
-    /* As the game's own switch (0x529BC10): the pair, and no day offset. */
-    if (cf_pwr(NULL, g_base + WF_DAYOFS, &zero, 8) || cf_pwr(NULL, g_base + WF_ACTIVE, &to, sizeof to) ||
-        cf_prd(NULL, g_base + WF_ACTIVE, &back, sizeof back) || !wf_same(to, back)) { lg("Season row: write failed"); return; }
-    lg("Season row: season %u/%u -> %u/%u (%s)", w.active.set, w.active.cycle, to.set, to.cycle, SN_NAME[row]);
+    lg("Time of Day row: %02d:00", row);
+    notify("Time of day: %02d:00", row);
 }
 static void world_tick(void) {                     /* once a second, with the other rows */
     struct wr_box b;
     if (wr_box_read(&b)) return;
     weather_row(&b);
     time_row();
-    season_row();
-    if (!wr_active() && !wr_box_read(&b) && !b.req && !b.owned && !b.time && wr_hook(0))
-        lg("World rows: the weather hook could not be taken out");
+    /* Only our own hook: another mod's at that place is not ours to touch. */
+    if (wr_active() || wr_box_read(&b) || b.req || b.owned || b.time || live_state(gWR, 2) != 1 || !wr_hook(0) || g_wr_stuck) return;
+    g_wr_stuck = 1;
+    lg("World rows: the weather hook could not be taken out (tried again every second)");
 }
 #endif

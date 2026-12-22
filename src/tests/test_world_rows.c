@@ -1,4 +1,4 @@
-/* The Weather, Time of Day and Season rows against a simulated game: its weather state, its season tables, and what
+/* The Weather and Time of Day rows against a simulated game: its weather state, its season tables, and what
    asm/weather_req.asm does with a request. */
 #include <assert.h>
 #include <stdarg.h>
@@ -14,7 +14,7 @@
 
 #define W_ 0xD6B2440u
 static uint64_t g_base = 0x400000;
-static int g_own = 1, g_on[48], hooked, hook_bad, live_writes, writes, notes;
+static int g_own = 1, g_on[48], hooked, hook_bad, write_bad, logs, live_writes, writes, notes;
 static char last_note[256];
 static unsigned char weather[0x800], clock_data[32], story[16], box[0x40], vals[0x100], heap[0x8000];
 static void *region(uint64_t a, size_t n) {
@@ -37,12 +37,12 @@ static int cf_pwr(void *c, uint64_t a, const void *p, size_t n) { (void)c; put(a
 static int cfg_index(const char *k) { return !strcmp(k, "Rain fix"); }
 static int64_t now_ms(void) { return 0; }
 static int64_t wf_latest_save(void) { return 0; }
-static void lg(const char *f, ...) { (void)f; }
+static void lg(const char *f, ...) { (void)f; logs++; }
 static void notify(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(last_note, sizeof last_note, f, a); va_end(a); notes++; }
 static uint32_t joaat_l(const char *s) { uint32_t h = 0; for (; *s; s++) { h += (uint8_t)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
 static int row_here(uint32_t rva, uint32_t key) { (void)rva; (void)key; return 1; }
 static int live_state(const struct pline *l, int n) { assert(l == gWR && n == 2); return hook_bad ? -1 : hooked; }
-static int live_write(const struct pline *l, int n, int on) { (void)l; (void)n; hooked = on; live_writes++; return 0; }
+static int live_write(const struct pline *l, int n, int on) { (void)l; (void)n; if (write_bad) return -1; hooked = on; live_writes++; return 0; }
 #include "world_rows.h"
 #pragma GCC diagnostic pop
 
@@ -50,7 +50,6 @@ static int live_write(const struct pline *l, int n, int on) { (void)l; (void)n; 
 #define PIN    WF_PINNED
 #define ROW_WX OWNTOG_VAL_46
 #define ROW_TD OWNTOG_VAL_47
-#define ROW_SN OWNTOG_VAL_48
 static int sched = 19;                          /* the type the season's schedule has now */
 static struct wf_clock now_c;
 static void game(void) {                        /* one weather update: the request hook, then the game's own rules */
@@ -78,7 +77,7 @@ static int sky(void) { return get(WR_CUR); }
 static void fresh(void) {
     static const uint8_t pick[18] = { 0, 21, 19, 26, 27, 31, 32, 22, 24, 40, 37, 36, 35, 43, 44, 45, 13, 14 };
     memset(weather, 0, sizeof weather); memset(box, 0, sizeof box); memset(vals, 0, sizeof vals); memset(heap, 0, sizeof heap);
-    hooked = hook_bad = live_writes = writes = notes = 0; sched = 19;
+    hooked = hook_bad = write_bad = live_writes = writes = notes = logs = 0; sched = 19;
     now_c = (struct wf_clock){0,17,7,2019,16,0,0,0};
     put(g_base + WF_CLOCK, &now_c, sizeof now_c);
     i32(W_, TYPES); u64(g_base + W_ + 0x38, 0x1000);
@@ -98,7 +97,6 @@ static void fresh(void) {
     i32(WF_ACTIVE, 2);
     world_reset();
 }
-static int season(int set, int cycle) { return get(WF_ACTIVE) == set && get(WF_ACTIVE + 4) == cycle; }
 
 static void weather_rows(void) {
     fresh(); run(20);
@@ -139,33 +137,36 @@ static void weather_rows(void) {
 
     fresh(); hook_bad = 1; i32(ROW_WX, 4); run(5);        /* another mod's bytes at the site: refused, row back to 0 */
     assert(!get(ROW_WX) && sky() == 19 && !live_writes && notes == 1);
+    fresh(); hook_bad = 1; logs = 0; run(100);            /* another mod's hook there and every row at 0: not our business */
+    assert(!logs && !writes);
+    fresh(); i32(ROW_WX, 4); run(5); write_bad = 1; logs = 0; i32(ROW_WX, 0); run(100);   /* ours cannot go out: said once */
+    assert(hooked && logs == 3);
+    write_bad = 0; run(2); assert(!hooked);
+
+    fresh(); put(0x1000 + 13 * 0x38, "none", 4);          /* a game without Hail: said once, the row goes back */
+    i32(ROW_WX, 13); run(5); i32(ROW_WX, 16); run(5);
+    assert(!get(ROW_WX) && notes == 2 && strstr(last_note, "Hail: not available") && sky() == 19 && !hooked);
+
+    fresh(); i32(ROW_WX, 13); run(5); assert(notes == 1); /* set again and again: announced once */
+    for (int i = 0; i < 20; i++) { i32(WR_CUR, 19); run(4); }
+    assert(notes == 1 && ((struct wr_box *)box)->sets > 10);
+
+    fresh(); i32(ROW_WX, 13); run(5);                     /* a request refused with the same type still owned: not done */
+    i32(WR_CUR, 19); world_tick(); world_tick(); world_tick(); world_tick();
+    assert(((struct wr_box *)box)->req == 1);
+    i32(PIN, 24); game(); logs = 0; world_tick(); assert(((struct wr_box *)box)->refused == 1 && logs && notes == 2 && !strstr(last_note, "Weather: Thunderstorm"));
 }
 static void clock_rows(void) {
-    fresh(); i32(ROW_TD, 7); run(1); i32(ROW_TD, 24); run(3);
-    assert(now_c.hour == 0 && now_c.minute < 5 && !hooked);
-    run(300); assert(now_c.hour > 1);                     /* set once, then it runs on */
+    fresh(); i32(ROW_TD, 7); run(1); i32(ROW_TD, 3); run(3);
+    assert(now_c.hour == 3 && now_c.minute < 5 && !hooked);
+    run(300); assert(now_c.hour > 4);                     /* set once, then it runs on */
     now_c.hour = 12; world_reset(); run(5); assert(now_c.hour == 12);   /* payload restart: not again */
     i32(ROW_TD, 0); run(5); assert(now_c.hour == 12);
-}
-static void season_rows(void) {
-    fresh(); i32(ROW_SN, 1); i32(WF_DAYOFS, 2); run(3);
-    assert(season(0, 1) && !get(WF_DAYOFS) && !hooked && sn_active());
-    i32(WF_ACTIVE, 2); i32(WF_ACTIVE + 4, 1); run(60); assert(season(2, 1));   /* a mission's own cycle */
-    i32(WF_ACTIVE + 4, 0); run(5); assert(season(0, 1));  /* back on the story's: ours again */
-    i32(ROW_SN, 4); run(3); assert(season(3, 0));
-    i32(ROW_SN, 0); run(4); assert(season(2, 0) && !sn_active());              /* the story's (Summer) */
-    memset(heap + 0x4000, 0, 32 * 12);                    /* no story flag: the season it replaced */
-    i32(WF_ACTIVE, 1); i32(ROW_SN, 3); run(3); assert(season(2, 0));
-    i32(ROW_SN, 0); run(4); assert(season(1, 0) && !sn_active());
-    int before = writes; run(50); assert(writes == before);
-    i32(ROW_SN, 9); run(3); assert(get(ROW_SN) == 4 && season(3, 0));          /* past the end of the slider */
-    i32(PIN, 24); i32(ROW_SN, 1); run(5); assert(season(3, 0));                /* a mission has the weather */
-    i32(PIN, -1); run(5); assert(season(0, 1));
+    i32(ROW_TD, 24); run(3); assert(get(ROW_TD) == 23 && now_c.hour == 23);   /* past the end of the slider */
 }
 int main(void) {
     weather_rows();
     clock_rows();
-    season_rows();
     puts("World row checks passed");
     return 0;
 }

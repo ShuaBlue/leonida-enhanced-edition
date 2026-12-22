@@ -13,7 +13,6 @@
 static int64_t wf_latest_save(void);
 static int wr_owned(void);      /* world_rows.h: the type the Weather row pinned, -1 none */
 static int wr_active(void);     /* the Weather row is set */
-static int sn_active(void);     /* the Season row decides the season */
 static int g_wf_logged;
 static int64_t g_wf_at;
 static struct wf_state g_wf;
@@ -147,11 +146,12 @@ static void wf_tick(void) {
     /* The Weather row needs the lock rules too: a lock a mission left would keep the player's pick away for good. */
     int gi = cfg_index("Weather fix"), fix = gi >= 0 && g_on[gi];
     if (!fix && !wr_active()) { if (g_wf.have) wf_reset(); return; }
+    const char *who = fix ? "Weather fix" : "Weather row";
     if (!g_base || now_ms() < g_wf_at) return;
     g_wf_at = now_ms() + 3000;
     struct wf_sample w, check;
     if (wf_sample_read(&w)) {
-        if (!(g_wf_logged & 2)) lg("Weather fix: waiting for valid clock, story and seasons");
+        if (!(g_wf_logged & 2)) lg("%s: waiting for valid clock, story and seasons", who);
         g_wf_logged |= 2;
         wf_init(&g_wf);
         g_wf_event = WF_WAIT;
@@ -167,18 +167,18 @@ static void wf_tick(void) {
         if (w.flags & WF_FLAGS_PARTIAL) snprintf(flags + at, sizeof flags - at, "%s?", at ? " " : "");
         uint32_t slots = 0;
         int used = wf_flag_use(&slots);
-        lg("Weather fix: %02d:%02d season %u/%u (%s %08x), story %s (flags %s, %d of %u slots used), "
+        lg("%s: %02d:%02d season %u/%u (%s %08x), story %s (flags %s, %d of %u slots used), "
            "pin %d target %d hold %d day offset %d%s",
-           w.clock.hour, w.clock.minute, w.active.set, w.active.cycle, wf_season(w.set_name), w.cycle_name,
+           who, w.clock.hour, w.clock.minute, w.active.set, w.active.cycle, wf_season(w.set_name), w.cycle_name,
            w.step < WF_STEPS ? wf_story[w.step].name : "no matching flag", flags, used, slots,
            w.pin, w.target, w.hold, w.offset, WEATHER_OBSERVE ? " (observe only)" : "");
     }
     enum wf_action action = wf_decide(&g_wf, &w, wf_latest_save());
-    if (action == WF_SEASON && (!fix || sn_active())) action = WF_WAIT;
+    if (action == WF_SEASON && !fix) action = WF_WAIT;
     if (action == WF_WAIT) { g_wf_event = WF_WAIT; return; }
     static const char *const why[] = {"wait", "expired hold", "pin after save", "pin after a day", "story season"};
     if (WEATHER_OBSERVE) {
-        if (g_wf_event != action) lg("Weather fix: observe only, would correct %s", why[action]);
+        if (g_wf_event != action) lg("%s: observe only, would correct %s", who, why[action]);
         g_wf_event = action;
         return;
     }
@@ -196,14 +196,14 @@ static void wf_tick(void) {
     uint64_t back;
     if (cf_pwr(NULL, g_base + site, value, size) || cf_prd(NULL, g_base + site, &back, size) ||
         memcmp(&back, value, size)) {
-        lg("Weather fix: failed to confirm %s", why[action]);
+        lg("%s: failed to confirm %s", who, why[action]);
         g_wf_at = now_ms() + 60000;
         return;
     }
     wf_applied(&g_wf, action);
-    lg("Weather fix: %02d:%02d corrected %s", w.clock.hour, w.clock.minute, why[action]);
+    lg("%s: %02d:%02d corrected %s", who, w.clock.hour, w.clock.minute, why[action]);
     if (action == WF_SEASON) notify("Weather fix: %s", wf_story[w.step].name);
-    else if (action != WF_EXPIRED) notify("Weather fix: released a weather lock a script left behind");
+    else if (action != WF_EXPIRED) notify("%s: released a weather lock a script left behind", who);
 }
 
 /* Rain changes only the cloud record pointer. Type names and cloud names

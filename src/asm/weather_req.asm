@@ -2,7 +2,7 @@
 ; Site 0x14CB4D5 (`je 0x14CBC68`, 6 B, in the per-frame weather update 0x14CA510) -> jmp here + nop. The update has
 ; pushed its registers and aligned rsp (its own calls follow), so calls are fine here; the site is reached only by the
 ; branch at 0x14CA54B, at the start of the function, where no xmm value is live yet.
-;   set      what the weather native does for "now, and keep it" (0x69EC15A..0x69EC1B7): drop a blend and a hold, load
+;   set      what the game does for "now, and keep it" (0x14CD020..0x14CD07E and 0x4C5ED87..0x4C5EDE1): drop a blend and a hold, load
 ;            the type (0x14C3AA0), current = next = pinned = type. Under the script command lock, and only while the
 ;            pin is still the one the payload saw and no scripted transition runs, so a mission never loses its weather.
 ;   release  pin = -1 if it is still ours: the next update takes the weather from the season's schedule again.

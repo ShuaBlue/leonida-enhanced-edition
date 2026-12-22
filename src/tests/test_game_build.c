@@ -56,13 +56,13 @@ static void check_shared(void) {
     for (size_t i = 0; i < COUNT(GROUPS); ++i) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
-        assert(g->l != g_names || g->n == 126);
+        assert(g->l != g_names || g->n == 124);
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1);
     total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR);
-    assert(total == 177 && reserved == 149);
+    assert(total == 175 && reserved == 147);
     printf("Shared settings, filter, dismemberment and World rows: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }

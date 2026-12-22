@@ -24,7 +24,7 @@ ACCESSOR = 0xE806070              # vtable the game asks a row's metadata throug
 LABELS = 0xE806400                # label area start (the lookup cave reads the list here)
 TITLES = 0xE80A000                # new title records, 80 bytes each, after the labels and row objects
 ROW_LIST = 0xE805C00              # new row list: in the free gap 0xE805BD0..0xE806040
-VALUES = 0xE6E3D00                # u32 row values, slot n at VALUES + 4 n (slots 4, 21 and 22 are the inert rows')
+VALUES = 0xE6E3D00                # u32 row values, slot n at VALUES + 4 n (slots 4, 21, 22 and 48 are inert)
 ROW_CAVE = 0xE8188D4              # row-add cave: `lea rbx, [rip + d]` at +6, d at +9
 TAB_END = 0xE80B000               # end of the tab's own-block reservation (caves.map, TAB_HI in vipatch.c)
 OLD_LIST = 0xE6E32C0              # the 1.2.0 row list in the BSS tail, replaced by ROW_LIST
@@ -143,10 +143,8 @@ ROWS = [
      "9 Drizzle, 10 Showers, 11 Rain, 12 Heavy rain, 13 Thunderstorm, 14 Tropical storm, 15 Hurricane, 16 Hail, "
      "17 Sandstorm. A mission's weather goes first.", "world", 0x3EB, 17),
     (47, "vip_time_of_day", "Time of Day",
-     "1-24 sets the clock to that hour; time keeps running. 0 = leave the clock alone.", "world", 0x3EA, 24),
-    (48, "vip_season", "Season",
-     "0 = the story's season, 1 Winter, 2 Spring, 3 Summer, 4 Autumn. Your saves keep the season until you set 0 or "
-     "Weather Fix puts the story's back.", "world", 0x3E9, 4),
+     "1-23 sets the clock to that hour of the same day at once, during a mission too. An earlier hour turns the clock "
+     "back. Time keeps running, and saves keep the new time. 0 = leave the clock alone.", "world", 0x3EA, 23),
 ]
 
 
