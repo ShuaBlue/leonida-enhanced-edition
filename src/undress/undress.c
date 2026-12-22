@@ -436,8 +436,9 @@ void tick(void *script_lock) {
         }
     }
     S.ready = can;
-    S.hold = 0;
-    for (u32 i = 0; i < 2; i++) S.hold |= (u32)(S.who[i].undressed && alive(S.who[i].seen)) << i;
+    u32 hold = 0;                                                /* stored once: the payload reads it at any time */
+    for (u32 i = 0; i < 2; i++) hold |= (u32)(S.who[i].undressed && alive(S.who[i].seen)) << i;
+    S.hold = hold;
     S.off_failed += (u32)press;
     unlock(OUTFIT_LOCK);
 }
