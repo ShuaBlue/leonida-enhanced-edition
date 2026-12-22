@@ -60,7 +60,7 @@ static void check_shared(void) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
         if (g->l == g_names) {
-            assert(g->n == 115);
+            assert(g->n == 117);
             for (int j = 0; j < g->n; ++j)
                 for (size_t k = 0; k < COUNT(world_rows); ++k)
                     assert(g->l[j].rva != world_rows[k].rva);
@@ -72,7 +72,7 @@ static void check_shared(void) {
     total += COUNT(gCFS);
     reserved += check_rows(gDM, COUNT(gDM), 1);
     total += COUNT(gDM);
-    assert(total == 157 && reserved == 135);
+    assert(total == 159 && reserved == 137);
     assert(COUNT(world_rows) == 15);
     for (size_t i = 0; i < COUNT(world_rows); ++i) {
         struct pline row = world_rows[i];
@@ -92,7 +92,7 @@ static void check_port(void) {
     assert(!ported(NULL));
     assert(!supported_setting(&(struct pgroup){"Unknown", 0, 0, NULL}));
     assert(!supported_setting(&(struct pgroup){"Weather fix", 0, 1, NULL}));
-    assert(COUNT(GROUPS) == 36);
+    assert(COUNT(GROUPS) == 37);
     assert(ported(g_names) && ported(gGY) && ported(gSN) && ported(gSS));
     size_t active = 0;
     for (size_t i = 0; i < COUNT(GROUPS); i++) {
@@ -109,7 +109,7 @@ static void check_port(void) {
         groups++;
         rows += g->n;
     }
-    assert(groups == 27 && rows == 135);
+    assert(groups == 28 && rows == 137);
     assert(active + ported(gCFS) + ported(gDM) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);

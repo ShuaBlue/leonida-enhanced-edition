@@ -19,10 +19,10 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The gore rows and No clothing (2.1) are checked offline only so far.
+The gore rows, No clothing and Menu Music (2.1) are checked offline only so far.
 
-The settings tab has a row for every option: 43 rows in eight sections,
-122 label keys. [tabrows.py](tabrows.py) adds 23 rows to the
+The settings tab has a row for every option: 44 rows in eight sections,
+124 label keys. [tabrows.py](tabrows.py) adds 24 rows to the
 relocated 1.2.0 data and gives the seven Gyro rows one description each. The
 World weather and time rows stay excluded. Their 15 donor edits live only in
 [the test data](world_rows.h).
@@ -62,8 +62,8 @@ group to its `LIVE` table when a row starts switching it live.
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
 puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
 
-The comparison covers 135 candidate rows, six pacing rows and two alternate
-vignette rows. Of those, 132 have original bytes in the target file. The
+The comparison covers 137 candidate rows, six pacing rows and two alternate
+vignette rows. Of those, 134 have original bytes in the target file. The
 remaining 11 expect zero-filled padding at the end of the code segment.
 Only a live check can confirm that padding. Some options share addresses,
 so the row count includes repeats. The assembly check compares rebuilt bytes
@@ -71,7 +71,7 @@ with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
 The seven deferred settings that use the shared block, the colour filter and
-Dismemberment have a separate check. Of 157 rows, 22 have file bytes and 135 expect runtime
+Dismemberment have a separate check. Of 159 rows, 22 have file bytes and 137 expect runtime
 storage. For the 15 excluded World rows, 13 compare directly and two check
 zero placeholders for relocated pointers. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
