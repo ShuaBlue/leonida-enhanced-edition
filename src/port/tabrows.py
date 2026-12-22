@@ -103,8 +103,9 @@ ROWS = [
      "The sun's path on water dims when clouds cover the sun. Under a clear sky nothing changes.", "world", 0x3E4, 0),
     (33, "vip_no_criminal_profile", "No Criminal Profile",
      "Crimes no longer lower your criminal profile." + NEXT, "world", 0x3E6, 0),
-    (34, "vip_atm_steps", "ATM Cash Steps",
-     "At an ATM the amount moves in fixed steps: D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000.",
+    (34, "vip_atm_steps", "Cash Steps",
+     "Amounts move in fixed steps with D-pad Left / Right, L1 / R1 and L2 / R2: $1, $100 and $1,000 at an ATM, $100, "
+     "$1,000 and $10,000 in BuckMe.",
      "world", 0x3E5, 0),
     (35, "vip_smooth_steering", "Smooth Steering",
      "Softer steering for small stick movements in vehicles. Full lock stays the same.", "driving", 0x3E8, 0),

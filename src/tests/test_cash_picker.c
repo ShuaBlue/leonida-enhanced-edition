@@ -90,6 +90,60 @@ static void test_classes(void) {
     assert(ca_cls_find(read_module, &m, &c) == 1);
 }
 
+/* BuckMe's own rule (script code 0xD5071), limit = the smallest of the game's limits */
+static int32_t buckme_moves(int32_t amount, int32_t step, int dir, int32_t limit) {
+    int32_t near = amount % 100 < 50 ? amount - amount % 100 : amount + 100 - amount % 100;
+    if (dir > 0) amount = amount >= limit - step ? limit : (near > limit ? limit : near) + step;
+    else amount = amount < step ? 100 : near - step;
+    return amount > limit ? limit : amount < 100 ? 100 : amount;
+}
+
+static uint8_t phone[0x400];
+static int read_phone(uint64_t at, void *dst, size_t n) {
+    assert(at >= HEAP && at - HEAP <= sizeof phone - n);
+    memcpy(dst, phone + at - HEAP, n);
+    return 0;
+}
+static void phone32(size_t at, uint32_t x) { memcpy(phone + at, &x, 4); }
+
+static void test_buckme(void) {
+    enum { VIEW = 0x240, SHOWN = 0x300 };
+    const struct ca_vm v = { HEAP, sizeof phone, { 0, 0, 21, 22 } };
+    struct ca_pick p;
+    phone32(0, 21); phone32(0x08, 1); phone32(0x88, HEAP + VIEW); phone32(0xE0, 1); phone32(0x11C, 25640);
+    phone32(0x1CC, 1250); phone32(0x1FC, 0x100); phone32(0x230, 0x10);
+    phone32(VIEW + 0xA0, HEAP + SHOWN); phone32(SHOWN, 22); phone32(SHOWN + 8, 1250);
+    assert(ca_read_buckme(read_phone, &v, HEAP, &p) && p.kind == CA_BUCKME && p.amount == 1250 && p.max == 25640);
+    assert(p.obj == HEAP && p.shown == HEAP + SHOWN);
+    /* each of these alone is not an open amount page */
+    static const struct { uint16_t at; uint32_t bad; } BAD[] = {
+        { 0, 20 }, { 0x08, 0 }, { 0x88, 0 }, { 0x88, HEAP + 0x3F8 }, { 0xDC, 7 }, { 0xE0, 0 }, { 0x11C, 99 }, { 0x11C, 1249 },
+        { 0x11C, CA_MAX_AMT + 1 }, { 0x1C8, 10001 }, { 0x1CC, 1300 }, { 0x1E8, 0x101 }, { 0x1FC, 0x101 }, { 0x1FC, 0 },
+        { 0x230, 0xFFEF }, { VIEW + 0xA0, 0 }, { SHOWN, 21 }, { SHOWN + 8, 1200 },
+    };
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        uint32_t was;
+        memcpy(&was, phone + BAD[i].at, 4);
+        phone32(BAD[i].at, BAD[i].bad);
+        assert(!ca_read_buckme(read_phone, &v, HEAP, &p));
+        phone32(BAD[i].at, was);
+    }
+    assert(ca_read_buckme(read_phone, &v, HEAP, &p));
+    /* every step from every amount, at a round and an odd limit: what the game makes of it is accepted, a move nobody
+       asked for is not */
+    static const int32_t limits[] = { 100, 25640, 1000000 };
+    for (size_t l = 0; l < 3; l++) for (int32_t amount = 100; amount <= limits[l]; amount += amount < 30000 ? 10 : 9990)
+        for (int k = 0; k < 6; k++) {
+            int32_t size = CA_SCREENS[CA_BUCKME].step[k / 2], dir = k & 1 ? -1 : 1;
+            p.amount = buckme_moves(amount, size, dir, limits[l]);
+            assert(ca_made(&p, amount, dir, size) == (p.amount != amount));
+            p.amount = amount + 2 * dir * size;
+            assert(ca_made(&p, amount, dir, size) == -1);
+            p.amount = amount - dir;
+            assert(ca_made(&p, amount, dir, size) == -1);
+        }
+}
+
 int main(void) {
     put32(CTRL, CTRL_CLASS);
     put32(CTRL + 0x48, STEP);
@@ -172,6 +226,11 @@ int main(void) {
     assert(!ca_input(&buttons, CA_R1, 0, 255, 1400, 0));
     assert(!ca_others(CA_MASK, 128) && !ca_others(0, 128 + CA_STICK) && !ca_others(0, 128 - CA_STICK));
     assert(ca_others(0x4000, 128) && ca_others(CA_R2 | 0x40, 128) && ca_others(0, 255) && ca_others(0, 0));
-    puts("ATM picker, step bounds and control tests passed");
+    assert(ca_input(&buttons, CA_R1, 0, 0, 1500, 0) == 2);
+    ca_input_end(&buttons);
+    assert(!ca_input(&buttons, CA_R1, 0, 0, 1000000, 0) && !ca_input(&buttons, 0, 0, 0, 1000010, 0));
+    assert(ca_input(&buttons, CA_R1, 0, 0, 1000020, 0) == 2);
+    test_buckme();
+    puts("ATM and BuckMe pickers, step bounds and control tests passed");
     return 0;
 }

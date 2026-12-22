@@ -1,6 +1,6 @@
 /* The cash steps from pad to amount: the real pad hook (the bytes in patches.h, run here), the payload's step code and
-   a model of the ATM's script code (UI module 0x1EA297, 0x88B4E and Confirm 0x1EAA90, notes/ee210-cash.md), frame by
-   frame. The rule under test: what Confirm would pay is always what the screen shows. */
+   a model of the game's script code (UI module: ATM 0x1EA297, 0x88B4E, Confirm 0x1EAA90; BuckMe 0xD5071, 0x202B28;
+   notes/ee210-cash.md), frame by frame. The rule under test: what Confirm would pay is always what the screen shows. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdarg.h>
@@ -23,7 +23,7 @@ static int g_own_gone, notes, verbose;
 static char note[256];
 static int64_t now;
 static int64_t now_ms(void) { return now; }
-static void lg(const char *f, ...) { va_list a; if (!verbose) return; va_start(a, f); printf("%6lld ", (long long)now); vprintf(f, a); puts(""); va_end(a); }
+static void lg(const char *f, ...) { va_list a; if (!verbose) return; va_start(a, f); fprintf(stderr, "%6lld ", (long long)now); vfprintf(stderr, f, a); fputc('\n', stderr); va_end(a); }
 static void notify(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(note, sizeof note, f, a); va_end(a); notes++; }
 static int phys_rw(uint64_t a, void *v, size_t n, int write) {
     if (!(a >= g_base && a + n <= g_base + IMAGE) && !(a >= (uint64_t)heap && a + n <= (uint64_t)heap + sizeof heap)) return -1;
@@ -109,8 +109,26 @@ static void frame_pad(void) {
     for (int i = 0; i < 31; i++) presses[i] += (b & ~seen) >> i & 1;
     seen = b; stick = d[5];
 }
+/* ---- BuckMe: a new press of a key grows the step, then moves the amount by it */
+enum { PHONE = 0x400, VIEW = 0x700, SHOWN_BM = 0x800, BM_CLASS = 0x1200, BM_AMT_CLASS = 0x1300 };
+static int64_t bm_timer;
+static int32_t bm_limit;                  /* one the payload cannot see (a balance limit of the story) */
+static void phone_step(uint32_t b) {
+    if (bm_timer && now >= bm_timer) { *at(PHONE + 0x1C8) = 0; bm_timer = 0; }
+    uint32_t fresh = b & ~handled & (CA_LEFT | CA_RIGHT);
+    if (!fresh) return;
+    int32_t grown = *at(PHONE + 0x1C8) + 100, size = grown > 10000 ? 10000 : grown, v = *at(PHONE + 0x1CC);
+    int32_t near = v % 100 < 50 ? v - v % 100 : v + 100 - v % 100;
+    *at(PHONE + 0x1C8) = size; bm_timer = now + 300;
+    if (fresh == CA_RIGHT) v = v >= bm_limit - size ? bm_limit : near + size;
+    else v = v < size ? 100 : near - size;
+    v = v > bm_limit ? bm_limit : v < 100 ? 100 : v;
+    *at(PHONE + 0x1CC) = *at(SHOWN_BM + 8) = screen = v;
+}
+static int phone;
 static void frame_script(void) {
     *(int32_t *)(image + 0xE6B5D30) = (int32_t)now + 100000;
+    if (phone) { phone_step(seen); assert(*at(PHONE + 0x1CC) == screen); handled = seen; return; }
     if (now >= deaf_until) {              /* events come before the frame's step code */
         if ((seen & DOWN) || stick > 200) heap[OBJ + 0x81] = 0;
         if ((seen & UP) || stick < 50) heap[OBJ + 0x81] = 1;
@@ -137,26 +155,40 @@ static void run(int ms) {
     }
 }
 static void put64(uint64_t a, uint64_t v) { assert(!phys_rw(a, &v, 8, 1)); }
-static void open_atm(int mode, int32_t amount) {   /* wallet 0 of 20,000, bank 44,144, or the other way round */
-    memset(heap, 0, sizeof heap); memset(presses, 0, sizeof presses);
-    let_go(); seen = handled = 0; stick = 0x80; paid = 0; deaf_until = 0; system_has_pad = 0; alive = 1;
-    put64((uint64_t)heap + OBJ, (uint64_t)heap + ATM_CLASS); put64((uint64_t)heap + SHOWN, (uint64_t)heap + STEP_CLASS);
-    put64((uint64_t)heap + OBJ + 0x48, (uint64_t)heap + SHOWN);
-    for (int i = CA_C_ATM; i <= CA_C_ATM_STEP; i++) {
-        uint64_t rec = (uint64_t)heap + (i == CA_C_ATM ? ATM_CLASS : STEP_CLASS);
-        put64(rec + 0x10, CA_CLS[i].h1); put64(rec + 0x18, CA_CLS[i].h2);
-    }
-    *at(OBJ + 0x64) = mode; heap[OBJ + 0x80] = heap[OBJ + 0x81] = heap[SHOWN + 0x20] = 1;
-    *at(OBJ + (mode == 4 ? 0x54 : 0x50)) = 20000; *at(OBJ + (mode == 4 ? 0x58 : 0x5C)) = 44144;
-    set_amount(amount);
+static void find(uint32_t obj) {          /* the payload with its classes found and this object noted, as after a game start */
     put64(g_base + CA_HEAP_PTR, (uint64_t)heap); put64(g_base + CA_HEAP_SZ, sizeof heap);
     int r = ca_on();
     assert(r == 0 || r == 1);
     g_ca.vm = (struct ca_vm){ .heap = (uint64_t)heap, .size = sizeof heap };
-    g_ca.vm.cls[CA_C_ATM] = (uint64_t)heap + ATM_CLASS; g_ca.vm.cls[CA_C_ATM_STEP] = (uint64_t)heap + STEP_CLASS;
-    assert(!ca_note((uint64_t)heap + OBJ));
+    for (int i = 0; i < CA_NCLS; i++) {
+        g_ca.vm.cls[i] = (uint64_t)heap + ATM_CLASS + 0x100u * (uint32_t)i;
+        put64(g_ca.vm.cls[i] + 0x10, CA_CLS[i].h1); put64(g_ca.vm.cls[i] + 0x18, CA_CLS[i].h2);
+    }
+    assert(!ca_note((uint64_t)heap + obj));
     run(200);
     assert(g_ca.drive);
+}
+static void clean(void) {
+    memset(heap, 0, sizeof heap); memset(presses, 0, sizeof presses);
+    let_go(); seen = handled = 0; stick = 0x80; paid = 0; deaf_until = 0; system_has_pad = 0; alive = 1; phone = 0;
+}
+static void open_atm(int mode, int32_t amount) {   /* wallet 0 of 20,000, bank 44,144, or the other way round */
+    clean();
+    put64((uint64_t)heap + OBJ, (uint64_t)heap + ATM_CLASS); put64((uint64_t)heap + SHOWN, (uint64_t)heap + STEP_CLASS);
+    put64((uint64_t)heap + OBJ + 0x48, (uint64_t)heap + SHOWN);
+    *at(OBJ + 0x64) = mode; heap[OBJ + 0x80] = heap[OBJ + 0x81] = heap[SHOWN + 0x20] = 1;
+    *at(OBJ + (mode == 4 ? 0x54 : 0x50)) = 20000; *at(OBJ + (mode == 4 ? 0x58 : 0x5C)) = 44144;
+    set_amount(amount);
+    find(OBJ);
+}
+static void open_phone(int32_t amount, int32_t limit) {
+    clean();
+    phone = 1; bm_timer = 0; bm_limit = limit;
+    put64((uint64_t)heap + PHONE, (uint64_t)heap + BM_CLASS); put64((uint64_t)heap + SHOWN_BM, (uint64_t)heap + BM_AMT_CLASS);
+    put64((uint64_t)heap + PHONE + 0x88, (uint64_t)heap + VIEW); put64((uint64_t)heap + VIEW + 0xA0, (uint64_t)heap + SHOWN_BM);
+    heap[PHONE + 8] = 1; *at(PHONE + 0xE0) = 1; *at(PHONE + 0x11C) = 25640; *at(PHONE + 0x1FC) = 0x100; *at(PHONE + 0x230) = 0x10;
+    *at(PHONE + 0x1CC) = *at(SHOWN_BM + 8) = screen = amount;
+    find(PHONE);
 }
 static void tap(uint32_t b, int32_t want) {
     press(b); run(60); let_go(); run(300);
@@ -235,6 +267,24 @@ static void test_slow_payload(void) {
         assert(presses[14] == 1);
     }
 }
+static void tap_phone(uint32_t b, int gap, int32_t want) {
+    press(b); run(60); let_go(); run(gap);
+    if (screen != want) fprintf(stderr, "BuckMe: $%d on screen, $%d wanted\n", screen, want);
+    assert(screen == want && g_ca.drive);
+}
+static void test_buckme_steps(void) {
+    for (int gap = 60; gap < 800; gap += 7) {   /* around the 300 ms after which the game forgets its step */
+        open_phone(1000, 25640);
+        tap_phone(CA_RIGHT, gap, 1100); tap_phone(CA_R1, gap, 2100); tap_phone(CA_R2, gap, 12100);
+        tap_phone(CA_L1, gap, 11100); tap_phone(CA_LEFT, gap, 11000); tap_phone(CA_L2, gap, 1000);
+    }
+    open_phone(1000, 7340);               /* at a limit only the game knows: nothing more until the key is let go */
+    press(CA_R1); run(4000);
+    assert(screen == 7340 && g_ca.drive && g_ca.fails == 0 && !g_ca.op.phase);
+    let_go(); run(700); tap_phone(CA_L1, 400, 6300);
+    run(400);
+    assert(*at(PHONE + 0x1C8) == 0);
+}
 
 int main(int argc, char **argv) {
     (void)argv;
@@ -249,6 +299,7 @@ int main(int argc, char **argv) {
     test_hold();
     test_held_buttons();
     test_slow_payload();
+    test_buckme_steps();
     puts("Cash steps from pad to amount passed");
     return 0;
 }

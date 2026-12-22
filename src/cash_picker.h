@@ -5,9 +5,9 @@
 #include <stdint.h>
 #include <string.h>
 
-/* The game's cash screens as the UI scripts keep them, for 01.003.001. The offsets and rules of the ATM come from its
-   own script code (UI module dump of 2026-12-21, notes/ee210-cash.md). Every object is read in full and an
-   inconsistent snapshot is refused before any input is handled. */
+/* The game's cash screens as the UI scripts keep them, for 01.003.001. The offsets and rules of the ATM and of BuckMe
+   come from their own script code (UI module dump of 2026-12-21, notes/ee210-cash.md). Every object is read in full and
+   an inconsistent snapshot is refused before any input is handled. */
 #define CA_MAX_AMT 100000000
 
 typedef int (*ca_reader)(uint64_t, void *, size_t);
@@ -25,11 +25,13 @@ static int32_t ca_min(int32_t a, int32_t b) { return a < b ? a : b; }
 #define CA_REC 0x88u
 #define CA_NEAR 256u                      /* records to either side of the last known number */
 #define CA_FINALIZER 0x80u                /* flag: made on the path asm/cash_alloc.asm does not see */
-enum { CA_C_ATM, CA_C_ATM_STEP, CA_NCLS };
+enum { CA_C_ATM, CA_C_ATM_STEP, CA_C_BM, CA_C_BM_AMT, CA_NCLS };
 struct ca_cls { uint64_t h1; uint32_t h2, number; uint16_t size; const char *name; };
 static const struct ca_cls CA_CLS[CA_NCLS] = {
     [CA_C_ATM]      = { 0x5595AE7A62A51C7Bull, 0x5B70DEA0u, 0x857, 0x80, "ATM" },
     [CA_C_ATM_STEP] = { 0x32841824BD58CAB9ull, 0x7C66D4A4u, 0x4C7, 0x38, "ATM amount" },
+    [CA_C_BM]       = { 0x8773A166A2C2B15Dull, 0x5B5F74D8u, 0xCC5, 0x230, "BuckMe" },
+    [CA_C_BM_AMT]   = { 0x8E8AB88E6AF73A5Dull, 0x244E43D5u, 0xD6E, 0x28, "BuckMe amount" },
 };
 struct ca_mod { uint64_t base, table; uint32_t count; };
 
@@ -62,12 +64,20 @@ static uint64_t ca_cls_find(ca_reader rd, const struct ca_mod *m, const struct c
 }
 
 /* ---- an open amount picker */
+enum { CA_ATM, CA_BUCKME };
+struct ca_screen { const char *name; int32_t step[3]; };   /* D-pad Left / Right, L1 / R1, L2 / R2 */
+static const struct ca_screen CA_SCREENS[] = {
+    [CA_ATM]    = { "ATM", { 1, 100, 1000 } },
+    [CA_BUCKME] = { "BuckMe", { 100, 1000, 10000 } },
+};
 struct ca_vm { uint64_t heap, size, cls[CA_NCLS]; };
 struct ca_pick {
     uint64_t obj, shown;                  /* the screen's object; the object that shows the amount */
-    int mode;                             /* 4 withdraw, 2 deposit */
+    int kind;                             /* CA_ATM, CA_BUCKME */
+    int mode;                             /* ATM: 4 withdraw, 2 deposit */
     int32_t amount, min, max;
-    int32_t dir, last;                    /* the way the game counts now (0 = no key down) and the time of its last step */
+    int32_t step;                         /* BuckMe: the size of the game's own last step, 0 = at rest */
+    int32_t dir, last;                    /* ATM: the way the game counts now (0 = no key down) and the time of its last step */
 };
 
 static int ca_fits(const struct ca_vm *vm, uint64_t obj, size_t n) {
@@ -102,13 +112,37 @@ static int ca_read_atm(ca_reader rd, const struct ca_vm *vm, uint64_t obj, struc
     int32_t max = mode == 4 ? ca_min(ca_i32(c, 0x54), ca_i32(c, 0x58)) : ca_min(ca_i32(c, 0x50), ca_i32(c, 0x5C));
     int32_t min = ca_min(10, max), amount = ca_i32(c, CA_AT_AMOUNT);
     if (min < 0 || max > CA_MAX_AMT || amount < min || amount > max || ca_i32(s, mode == 4 ? 0x30 : 0x38) != amount) return 0;
-    *o = (struct ca_pick){ .obj = obj, .shown = step, .mode = (int)mode, .amount = amount, .min = min, .max = max,
+    *o = (struct ca_pick){ .obj = obj, .shown = step, .kind = CA_ATM, .mode = (int)mode, .amount = amount, .min = min, .max = max,
                            .dir = ca_i32(c, CA_AT_DIR), .last = ca_i32(c, CA_AT_LAST) };
     return 1;
 }
 
+/* BuckMe controller: +0x08 active, +0x88 its view (+0xA0 the amount shown: another object, +0x08), +0x11C cash that can
+   be sent, +0x1C8 step size, +0x1CC amount, +0x230 bit 4 the amount page is up. +0xDC, +0xE0 and +0x1FC tell that page
+   from the app's others (from hq-cash-control). A press adds 100 to the step (at most 10,000), a timer sets it back to 0
+   after 300 ms, and the game moves the amount by it, to whole hundreds and never past its own limits. */
+#define CA_BM_UNIT 100
+#define CA_BM_STEP 0x1C8
+static int ca_read_buckme(ca_reader rd, const struct ca_vm *vm, uint64_t obj, struct ca_pick *o) {
+    uint8_t c[0x238], s[0x10];
+    uint64_t shown = 0;
+    if (!vm->cls[CA_C_BM] || !vm->cls[CA_C_BM_AMT] || !ca_fits(vm, obj, sizeof c) ||
+        rd(obj, c, sizeof c) || ca_u64(c, 0) != vm->cls[CA_C_BM]) return 0;
+    if (c[0x08] != 1 || !(ca_u16(c, 0x230) & 0x10) || ca_u32(c, 0xDC) != 0 || ca_u32(c, 0xE0) != 1 || c[0x1E9] ||
+        ca_u32(c, 0x1FC) != 0x100) return 0;
+    uint64_t view = ca_u64(c, 0x88);
+    if (!ca_fits(vm, view, 0xA8) || rd(view + 0xA0, &shown, 8) || !ca_fits(vm, shown, sizeof s) ||
+        rd(shown, s, sizeof s) || ca_u64(s, 0) != vm->cls[CA_C_BM_AMT]) return 0;
+    int32_t max = ca_i32(c, 0x11C), amount = ca_i32(c, 0x1CC), step = ca_i32(c, CA_BM_STEP);
+    if (max < CA_BM_UNIT || max > CA_MAX_AMT || amount < 0 || amount > max || ca_i32(s, 0x08) != amount ||
+        step < 0 || step > 10000) return 0;
+    *o = (struct ca_pick){ .obj = obj, .kind = CA_BUCKME, .amount = amount, .min = CA_BM_UNIT, .max = max,
+                           .shown = shown, .step = step };
+    return 1;
+}
+
 static int ca_same_picker(const struct ca_pick *a, const struct ca_pick *b) {
-    return a->obj == b->obj && a->mode == b->mode && a->shown == b->shown;
+    return a->obj == b->obj && a->kind == b->kind && a->mode == b->mode && a->shown == b->shown;
 }
 
 /* ---- input */
@@ -168,11 +202,14 @@ static int ca_input(struct ca_buttons *keys, uint32_t buttons, uint8_t l2, uint8
     return step;
 }
 
+/* The screen is at its end: nothing more until the key is let go. */
+static void ca_input_end(struct ca_buttons *keys) { keys->next_ms = INT64_MAX; }
+
 /* ---- steps. The payload never writes an amount: it presses D-pad Left / Right and sets how big the game's own step
    is, and every amount on the way is one the game made, bounded and put on screen. One press that gets there is
    enough for a key's step. */
 
-/* the next press toward goal: an index into CA_SIZES. Never past the goal, except at a limit, where the game stops */
+/* the ATM's next press toward goal: an index into CA_SIZES. Never past the goal, except at a limit, where the game stops */
 static int ca_size(const struct ca_pick *p, int32_t goal) {
     int32_t left = goal > p->amount ? goal - p->amount : p->amount - goal;
     int i = CA_NSIZES - 1;
@@ -187,6 +224,7 @@ static int ca_size(const struct ca_pick *p, int32_t goal) {
 static int ca_made(const struct ca_pick *p, int32_t from, int dir, int32_t size) {
     int64_t moved = ((int64_t)p->amount - from) * dir;
     if (moved <= 0) return moved ? -1 : 0;
+    if (p->kind == CA_BUCKME) return moved <= size + CA_BM_UNIT / 2 ? 1 : -1;   /* it rounds to whole hundreds first */
     if (moved == size || (moved < size && p->amount == (dir > 0 ? p->max : p->min))) return 1;
     return moved == 1 ? 2 : -1;
 }

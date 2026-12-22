@@ -1,15 +1,15 @@
 /* Cash steps (option "ATM cash steps", off by default; payload only, own memory block). Included by vipatch.c.
 
-   At an ATM (withdraw or deposit) the amount moves in fixed linear steps instead of the game's accelerating D-pad:
-   D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000. A tap is one step; a held button steps once, waits 320 ms,
-   then steps every 75 ms. The first picker shows a notification naming the keys.
-   Only the picker's amount is chosen this way: the game still does the transaction with its own limits, and no
-   balance is ever written.
+   The amount moves in fixed linear steps instead of the game's accelerating D-pad: at an ATM (withdraw or deposit)
+   D-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000, in BuckMe $100, $1,000 and $10,000. A tap is one step; a held
+   button steps once, waits 320 ms, then steps every 75 ms. The first picker of each kind shows a notification naming
+   the keys. Only the picker's amount is chosen this way: the game still does the transaction with its own limits, and
+   no balance is ever written.
 
    Built on the findings of Amirreza-HQ's hq-cash-control (MIT, third_party/hq-cash-control/LICENSE): the pad read hook
-   (asm/cash_pad.asm) and the script VM classes of the picker. The step rule is our own: the payload presses D-pad Left /
-   Right and sets how large the game's step is (it counts in tens, hundreds and thousands when a key is held for
-   seconds); the game makes the step, bounds it and shows it.
+   (asm/cash_pad.asm) and the script VM classes of the pickers. The step rule is our own: the payload presses D-pad Left /
+   Right and sets how large the game's step is (the ATM counts in tens, hundreds and thousands when a key is held for
+   seconds, BuckMe adds $100 per press in a row); the game makes the step, bounds it and shows it.
 
    How it runs (game_loop): ca_tick every 50 ms finds the classes (once per game, again after a save load moved them),
    and asm/cash_alloc.asm notes every cash screen the game makes from then on, so the script heap is only searched
@@ -18,7 +18,7 @@
    the left stick's X from the game.
 
    What guards the money: the payload never writes an amount, so what Confirm pays is always an amount the game made and
-   shows. The picker is read in full and refused when anything disagrees (ca_read_atm). No step starts while anything
+   shows. The picker is read in full and refused when anything disagrees (cash_picker.h). No step starts while anything
    besides the step keys is in use; during one every button and both sticks are hidden, and what was pressed meanwhile
    stays hidden until it is let go. A step the game does not make leaves the amount where the game has it. */
 
@@ -43,6 +43,8 @@
 #define CA_TAKE_MS 500                    /* a press the game does not read in this time is withdrawn */
 #define CA_SETTLE_MS 400                  /* a press it read has to show in the amount by then */
 #define CA_MISS_MS 20                     /* a picker that is not there for this long is closed */
+#define CA_BM_REST_LO 200                 /* BuckMe: this long after a press the game may be about to end its step ... */
+#define CA_BM_REST_HI 600                 /* ... (300 ms), so the next one waits until it has, or until then */
 #define CA_SHORT 3                        /* so many $1 steps instead of larger ones: the size does not work here */
 #define CA_SLICE_MS 20                    /* one tick's share of a class or heap search */
 #define CA_REST_MS 1000                   /* between two heap searches; class searches start with it and double */
@@ -74,6 +76,7 @@ static struct {
     int hq;                               /* hq-cash-control seen: we stay out */
     struct ca_vm vm;
     /* class search through the heap (ca_resolve): position, pointers already looked at, rest after a whole pass */
+    int refused;                          /* classes with another layout, one bit each: not used, not searched for */
     uint64_t res_off; size_t res_in; int res_logged; int64_t res_at, res_t0, res_rest; uint64_t seen[2048];
     /* the cash screens known now, and the heap search for ones that moved (ca_look) */
     struct { uint64_t at; int64_t moves_until; } known[32];
@@ -82,11 +85,11 @@ static struct {
     int fails, skip;                      /* steps the game did not make; 1 = this picker is left to the game */
     /* the step under way: phase, the amount it goes to, its last press (from, way, size in $, how long the key
        seems held) and when, $1 presses instead */
-    struct { int phase, taken, dir, shorts; int32_t start, goal, from, size, held; uint32_t seq; int64_t t; } op;
-    struct ca_buttons keys; int64_t done_ms;
+    struct { int phase, taken, heard, dir, shorts; int32_t start, goal, from, size, held; uint32_t seq; int64_t t; } op;
+    struct ca_buttons keys; int64_t done_ms, pressed_t;   /* the last step's end, the game's last read of a press */
     int steps; int32_t open_amt;
     int64_t health_at;
-    int hint_shown;
+    int hint_shown;                       /* one bit per kind of screen */
     uint64_t calls_last; int calls_logged; /* hook call count at the last health check */
     uint32_t seq_last; int64_t seq_ms;    /* primary pad reads: when the count last moved */
     int paused, paused_logged;            /* game paused over the open picker: hook inactive until it resumes */
@@ -146,7 +149,7 @@ static int ca_apply(void) {
 
 /* ---- which objects asm/cash_alloc.asm notes: the screens of the classes found (none: it only passes on) */
 static void ca_watch(void) {
-    uint64_t c[4] = { g_ca.vm.cls[CA_C_ATM] };
+    uint64_t c[4] = { g_ca.vm.cls[CA_C_ATM], g_ca.vm.cls[CA_C_BM] };
     ca_wr(g_base + CA_AL_ST, c, sizeof c);
 }
 static int ca_watch_in(void) {            /* 0 = the object hook is in the game */
@@ -190,7 +193,7 @@ static void ca_off(void) {
     ca_unhook();
 }
 
-/* ---- classes: the modules the heap's objects belong to, a slice per call. 1 = all found, 0 = not yet */
+/* ---- classes: the modules the heap's objects belong to, a slice per call */
 static int ca_heap(void) {
     uint64_t hp = 0, hs = 0;
     if (ca_rd(g_base + CA_HEAP_PTR, &hp, 8) || hp < 0x10000000ull) return 0;
@@ -199,8 +202,9 @@ static int ca_heap(void) {
     g_ca.vm.heap = hp; g_ca.vm.size = hs;
     return 1;
 }
+static int ca_known_cls(int i) { return g_ca.vm.cls[i] || (g_ca.refused >> i & 1); }
 static int ca_all_found(void) {
-    for (int i = 0; i < CA_NCLS; i++) if (!g_ca.vm.cls[i]) return 0;
+    for (int i = 0; i < CA_NCLS; i++) if (!ca_known_cls(i)) return 0;
     return 1;
 }
 static int ca_seen(uint64_t p) {          /* 1 = looked at before in this pass */
@@ -215,8 +219,11 @@ static int ca_seen(uint64_t p) {          /* 1 = looked at before in this pass *
 static void ca_module(const struct ca_mod *m) {   /* the classes this module has */
     if (ca_seen(m->base)) return;
     for (int i = 0; i < CA_NCLS; i++) {
-        uint64_t c = g_ca.vm.cls[i] ? 0 : ca_cls_find(ca_rd, m, &CA_CLS[i]);
-        if (c == 1) lg("ATM cash steps: the %s class in this game has another layout: not used", CA_CLS[i].name);
+        uint64_t c = ca_known_cls(i) ? 0 : ca_cls_find(ca_rd, m, &CA_CLS[i]);
+        if (c == 1) {
+            lg("ATM cash steps: the %s class in this game has another layout: not used", CA_CLS[i].name);
+            g_ca.refused |= 1 << i;
+        }
         if (c <= 1) continue;
         lg("ATM cash steps: %s class at %llx (module %llx)", CA_CLS[i].name, (unsigned long long)c, (unsigned long long)m->base);
         g_ca.vm.cls[i] = c;
@@ -224,16 +231,16 @@ static void ca_module(const struct ca_mod *m) {   /* the classes this module has
         ca_watch();
     }
 }
-static int ca_resolve(int64_t until) {
+static void ca_resolve(int64_t until) {
     static uint8_t page[0x4000];
     struct ca_mod m;
-    if (now_ms() < g_ca.res_at || !ca_heap()) return 0;
+    if (now_ms() < g_ca.res_at || !ca_heap()) return;
     if (!g_ca.res_off && !g_ca.res_in) {
         g_ca.res_t0 = now_ms();
         if (ca_mod_read(ca_rd, g_base + CA_MOD_VT, CA_MOD_VA, &m)) ca_module(&m);
     }
     while (!ca_all_found()) {
-        if (now_ms() >= until) return 0;
+        if (now_ms() >= until) return;
         if (g_ca.res_off >= g_ca.vm.size) {      /* a whole pass without all of them: the game may still be loading */
             if (!g_ca.res_logged) lg("ATM cash steps: not every class found in a heap pass (%lld ms): still looking",
                                      (long long)(now_ms() - g_ca.res_t0));
@@ -241,7 +248,7 @@ static int ca_resolve(int64_t until) {
             g_ca.res_off = 0; g_ca.res_in = 0; memset(g_ca.seen, 0, sizeof g_ca.seen);
             g_ca.res_rest = !g_ca.res_rest ? CA_REST_MS : g_ca.res_rest * 2 > CA_REST_MAX ? CA_REST_MAX : g_ca.res_rest * 2;
             g_ca.res_at = now_ms() + g_ca.res_rest;
-            return 0;
+            return;
         }
         /* one 16 KB page at a time, read again on each call; res_in = where the last call stopped inside it */
         size_t n = g_ca.vm.size - g_ca.res_off < sizeof page ? (size_t)(g_ca.vm.size - g_ca.res_off) : sizeof page;
@@ -250,20 +257,21 @@ static int ca_resolve(int64_t until) {
             if (i + 8 > n) { g_ca.res_off += n; g_ca.res_in = 0; break; }
             uint64_t p = ca_u64(page, i);
             if (p < 0x080000000000ull || p >= 0x090000000000ull || (p & 7)) continue;
-            if (i > g_ca.res_in && now_ms() >= until) { g_ca.res_in = i; return 0; }   /* time read only before a read */
+            if (i > g_ca.res_in && now_ms() >= until) { g_ca.res_in = i; return; }   /* time read only before a read */
             if (!ca_seen(p) && ca_mod_of(ca_rd, g_base + CA_MOD_VT, p, &m)) ca_module(&m);
         }
     }
     g_ca.res_off = 0; g_ca.res_in = 0; g_ca.res_rest = 0; memset(g_ca.seen, 0, sizeof g_ca.seen);
-    return 1;
 }
 
 /* ---- the cash screens. Known ones are checked every call, which is cheap. New ones come from asm/cash_alloc.asm. One
    that disappears soon after it was made was probably moved (the clean-up empties the first 2 MB of the heap): only
    then, and once after the classes were found, a pass over the whole heap finds them, a slice per call.
    1 = an open picker (in g_ca.pk) */
-static int ca_parse(uint64_t obj, struct ca_pick *o) { return ca_read_atm(ca_rd, &g_ca.vm, obj, o); }
-static int ca_is_screen(uint64_t cls) { return cls && cls == g_ca.vm.cls[CA_C_ATM]; }
+static int ca_parse(uint64_t obj, struct ca_pick *o) {
+    return ca_read_atm(ca_rd, &g_ca.vm, obj, o) || ca_read_buckme(ca_rd, &g_ca.vm, obj, o);
+}
+static int ca_is_screen(uint64_t cls) { return cls && (cls == g_ca.vm.cls[CA_C_ATM] || cls == g_ca.vm.cls[CA_C_BM]); }
 static int ca_new_part(uint64_t obj) { return obj - g_ca.vm.heap < CA_NURSERY; }
 static int ca_note(uint64_t obj) {        /* 0 = known now */
     uint64_t cls = 0;
@@ -338,16 +346,22 @@ static int ca_set_active(int on) {
 
 /* ---- one step: hide the pad, look at it once more, then press until the amount is there */
 enum { OP_NONE, OP_HIDE, OP_PRESS, OP_NEXT };
-/* The size of the game's next step: it looks like a key held for so long. Every frame without a key down clears it again, so it
+/* The size of the game's next step. BuckMe: what it had, a press adds $100. ATM: it looks like a key held for so long. Every frame without a key down clears it again, so it
    is written until the game took the press; +0x78 last, because the game looks at that first. */
 static int ca_size_set(const struct ca_pick *p) {
     int32_t now = 0;
+    if (p->kind == CA_BUCKME) return ca_wr32(p->obj + CA_BM_STEP, (uint32_t)(g_ca.op.size - CA_BM_UNIT));
     if (ca_rd(g_base + CA_CLOCK, &now, 4)) return -1;
     return ca_wr32(p->obj + CA_AT_SINCE, (uint32_t)(now - g_ca.op.held)) || ca_wr32(p->obj + CA_AT_DIR, (uint32_t)g_ca.op.dir) ? -1 : 0;
 }
 static void ca_size_clear(void) {         /* a size nothing used, if it is still there and the object still is the picker */
-    uint64_t at = g_ca.pk.obj, cls = 0; int32_t dir = 0, last = 1;
-    if (ca_rd(at, &cls, 8) || !ca_is_screen(cls) || ca_rd(at + CA_AT_DIR, &dir, 4) || ca_rd(at + CA_AT_LAST, &last, 4)) return;
+    uint64_t at = g_ca.pk.obj, cls = 0; int32_t dir = 0, last = 1, size = 0;
+    if (ca_rd(at, &cls, 8) || !ca_is_screen(cls)) return;
+    if (g_ca.pk.kind == CA_BUCKME) {
+        if (!ca_rd(at + CA_BM_STEP, &size, 4) && size == g_ca.op.size - CA_BM_UNIT) ca_wr32(at + CA_BM_STEP, 0);
+        return;
+    }
+    if (ca_rd(at + CA_AT_DIR, &dir, 4) || ca_rd(at + CA_AT_LAST, &last, 4)) return;
     if (dir == g_ca.op.dir && !last) { ca_wr32(at + CA_AT_DIR, 0); ca_wr32(at + CA_AT_SINCE, 0); }
 }
 static void ca_op_drop(void) {            /* no press comes any more; the amount is what the game made of it so far */
@@ -363,7 +377,7 @@ static void ca_op_start(const struct ca_pick *p, int64_t by, const struct ca_st 
     if (goal > p->max) goal = p->max;
     if (goal == p->amount || ca_mask(CA_MASK_ALL)) return;   /* no button or stick reaches the game until the step is done */
     memset(&g_ca.op, 0, sizeof g_ca.op);
-    g_ca.op.phase = OP_HIDE; g_ca.op.start = p->amount; g_ca.op.goal = (int32_t)goal; g_ca.op.seq = s->seq; g_ca.op.t = t;
+    g_ca.op.phase = OP_HIDE; g_ca.op.start = p->amount; g_ca.op.goal = (int32_t)goal; g_ca.op.size = (int32_t)(by < 0 ? -by : by); g_ca.op.seq = s->seq; g_ca.op.t = t;
     g_ca.steps++;
 }
 static void ca_stop(const char *why) {
@@ -384,16 +398,20 @@ static void ca_op_failed(const char *why, int last, int64_t t) {   /* last = do 
 static void ca_op_press(const struct ca_pick *p, const struct ca_st *s, int64_t t) {
     g_ca.op.phase = OP_PRESS; g_ca.op.taken = 0; g_ca.op.from = p->amount; g_ca.op.t = t;
     g_ca.op.dir = g_ca.op.goal > p->amount ? 1 : -1;
-    int i = ca_size(p, g_ca.op.goal);
-    g_ca.op.size = CA_SIZES[i]; g_ca.op.held = i * 1000 + 500;
+    if (p->kind == CA_ATM) {
+        int i = ca_size(p, g_ca.op.goal);
+        g_ca.op.size = CA_SIZES[i]; g_ca.op.held = i * 1000 + 500;
+    }
     if ((g_ca.op.size > 1 && ca_size_set(p)) || ca_wr32(g_base + CA_ST + 0x20, g_ca.op.dir > 0 ? CA_RIGHT : CA_LEFT) ||
         ca_wr32(g_base + CA_ST + 0x24, s->preq + 1)) ca_op_failed("the press was not written", 0, t);
 }
 static void ca_op_tick(const struct ca_pick *p, const struct ca_st *s, int64_t t) {
     int late = t - g_ca.op.t > CA_TAKE_MS;
     if (g_ca.op.phase == OP_HIDE) {      /* a read after the mask went on shows what the game may still have seen before it */
+        int64_t ago = t - g_ca.pressed_t;
+        int resting = p->kind == CA_BUCKME && p->step && ago > CA_BM_REST_LO && ago < CA_BM_REST_HI;
         if (ca_others(s->raw, s->y)) ca_op_end(t);
-        else if (s->seq != g_ca.op.seq && !p->dir) ca_op_press(p, s, t);
+        else if (s->seq != g_ca.op.seq && !p->dir && !resting) ca_op_press(p, s, t);
         else if (late) ca_op_failed("the game read no input", 0, t);
         return;
     }
@@ -402,20 +420,26 @@ static void ca_op_tick(const struct ca_pick *p, const struct ca_st *s, int64_t t
         else if (late) ca_op_failed("the key did not come up", 0, t);
         return;
     }
+    g_ca.op.heard |= p->kind == CA_BUCKME && p->step >= g_ca.op.size;
     int made = ca_made(p, g_ca.op.from, g_ca.op.dir, g_ca.op.size);
     if (made < 0) { ca_op_failed("the game made another step", 1, t); return; }
     if (made) {
         g_ca.fails = 0;
-        if (p->amount == g_ca.op.goal) { ca_op_end(t); return; }
+        if (p->amount == g_ca.op.goal || p->kind == CA_BUCKME) {   /* BuckMe stops at limits of its own */ ca_op_end(t); return; }
         if (made == 2 && ++g_ca.op.shorts > CA_SHORT) { ca_op_failed("the game only steps by $1", 1, t); return; }
         g_ca.op.phase = OP_NEXT; g_ca.op.t = t;
         return;
     }
-    if (g_ca.op.size > 1 && !p->dir && !p->last) ca_size_set(p);
+    if (p->kind == CA_ATM && g_ca.op.size > 1 && !p->dir && !p->last) ca_size_set(p);
     if (!g_ca.op.taken) {
-        if (s->preq == s->pack) { g_ca.op.taken = 1; g_ca.op.t = t; }
+        if (s->preq == s->pack) { g_ca.op.taken = 1; g_ca.op.t = g_ca.pressed_t = t; }
         else if (late) ca_op_failed("the game read no input", 0, t);
-    } else if (t - g_ca.op.t > CA_SETTLE_MS) ca_op_failed("the game did not make the step", 0, t);
+    } else if (t - g_ca.op.t > CA_SETTLE_MS) {
+        if (!g_ca.op.heard) { ca_op_failed("the game did not make the step", 0, t); return; }
+        ca_input_end(&g_ca.keys);        /* the step grew and the amount stayed: BuckMe is at a limit */
+        g_ca.fails = 0;
+        ca_op_end(t);
+    }
 }
 
 /* every 4 ms while a picker is open, every ms during a step */
@@ -452,7 +476,7 @@ static void ca_fast(void) {
     if (g_ca.op.phase) { ca_op_tick(&p, &s, t); return; }
     if (s.seq != g_ca.seq_last) { g_ca.seq_last = s.seq; g_ca.seq_ms = t; }
     if (t - g_ca.seq_ms > 200) { g_ca.keys = (struct ca_buttons){0}; return; }
-    static const int32_t step[] = { 1, 100, 1000 };
+    const int32_t *step = CA_SCREENS[p.kind].step;
     int key = ca_input(&g_ca.keys, s.raw, s.l2, s.r2, t, ca_others(s.raw, s.y) || s.preq != s.pack || p.dir || t - g_ca.done_ms < CA_GAP_MS);
     if (key) ca_op_start(&p, key < 0 ? -step[-key - 1] : step[key - 1], &s, t);
 }
@@ -476,7 +500,7 @@ static void ca_tick(void) {
                              ca_rd(g_base + CA_HEAP_SZ, &hs, 8) || hs != g_ca.vm.size)) {
             if (g_ca.vm.cls[CA_C_ATM]) lg("ATM cash steps: the script heap or a module moved (save load): looking again");
             if (g_ca.drive) ca_stop("lost");
-            memset(&g_ca.vm, 0, sizeof g_ca.vm); memset(g_ca.seen, 0, sizeof g_ca.seen);
+            memset(&g_ca.vm, 0, sizeof g_ca.vm); memset(g_ca.seen, 0, sizeof g_ca.seen); g_ca.refused = 0;
             g_ca.nknown = 0; g_ca.search = 0; g_ca.sw_off = 0; g_ca.pass_at = 0;
             g_ca.res_off = 0; g_ca.res_in = 0; g_ca.res_at = 0; g_ca.res_rest = 0; g_ca.res_logged = 0;
             ca_watch();
@@ -493,17 +517,19 @@ static void ca_tick(void) {
         }
     }
     if (g_ca.drive) return;
-    if (!ca_all_found() && !ca_resolve(t + CA_SLICE_MS)) return;
+    if (!ca_all_found()) ca_resolve(t + CA_SLICE_MS);    /* a screen whose classes are there works without the others */
     if (!ca_look(t + CA_SLICE_MS) || g_ca.skip) return;
     uint8_t pz = 0;
     if (ca_rd(g_base + CA_PAUSED, &pz, 1) || pz) return;   /* paused: start driving once the game resumes */
     if (ca_set_active(1)) { g_ca.on = 0; lg("ATM cash steps: off for this game (the hook state cannot be written)"); return; }
     g_ca.drive = 1; g_ca.miss_t = 0; g_ca.steps = 0; g_ca.open_amt = g_ca.pk.amount; g_ca.keys = (struct ca_buttons){0}; g_ca.done_ms = 0;
     g_ca.op.phase = OP_NONE; g_ca.seq_ms = t;
-    if (!g_ca.hint_shown) {
-        notify("ATM steps\nD-pad Left / Right $1, L1 / R1 $100, L2 / R2 $1,000");
-        g_ca.hint_shown = 1;
+    const struct ca_screen *n = &CA_SCREENS[g_ca.pk.kind];
+    if (!(g_ca.hint_shown >> g_ca.pk.kind & 1)) {
+        notify("%s steps\nD-pad Left / Right $%d, L1 / R1 $%d, L2 / R2 $%d", n->name, (int)n->step[0], (int)n->step[1], (int)n->step[2]);
+        g_ca.hint_shown |= 1 << g_ca.pk.kind;
     }
-    lg("ATM cash steps: %s picker open at %llx (amount $%d, range $%d..$%d)", g_ca.pk.mode == 2 ? "deposit" : "withdraw",
+    lg("ATM cash steps: %s %spicker open at %llx (amount $%d, range $%d..$%d)", n->name,
+       g_ca.pk.mode == 2 ? "deposit " : g_ca.pk.mode == 4 ? "withdraw " : "",
        (unsigned long long)g_ca.pk.obj, (int)g_ca.pk.amount, (int)g_ca.pk.min, (int)g_ca.pk.max);
 }
