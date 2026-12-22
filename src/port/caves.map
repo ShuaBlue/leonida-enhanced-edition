@@ -70,5 +70,6 @@ own    | 0xE818000 | 0xE8183D0   | Freecam                |          | pad and c
 own    | 0xE818400 | 0xE818600   | World rows             |          | weather and clock requests
 own    | 0xE818600 | 0xE818640   | World rows             |          | request state
 own    | 0xE824000 | 0xE8240C0   | Menu music radio       |          | three hooks
+own    | 0xE818640 | 0xE818644   | Water sun fix          |          | shaders may be patched
 own    | 0xE824100 | 0xE824102   | Menu music radio       |          | state: player's radio heard, menu open
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks

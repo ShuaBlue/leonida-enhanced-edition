@@ -27,22 +27,38 @@ static const struct { const char *sig, *fixed; } WS_DEF[WS_N] = {
 };
 /* where the game's GPU heaps are: the part the shaders were found in first, then all of it */
 static const uint64_t WS_RANGE[2][2] = { {0x1068000000ull, 0x1076000000ull}, {0x1060000000ull, 0x10F4C00000ull} };
+#define WS_MARK 0xE818640u               /* u32 in the own block: 1 from before the first write of this game until a whole search
+                                          finds every shader with the game's bytes, so a payload restart knows too */
 static uint8_t g_ws_sig[WS_N][32], g_ws_new[WS_N][8];
-static struct { int k; uint64_t at; } g_ws_site[16];
-static int g_ws_n, g_ws_range, g_ws_tries, g_ws_seen, g_ws_near, g_ws_done;
+static struct { int k; uint64_t at; } g_ws_site[32];
+static int g_ws_n, g_ws_more, g_ws_range, g_ws_tries, g_ws_seen, g_ws_near, g_ws_done;
+static int g_ws_on, g_ws_mark;         /* the setting at the last tick; WS_MARK, -1 = not read yet */
+static int g_ws_back, g_ws_bad;        /* this search with the fix off: shaders put back, not put back */
 static int g_ws_told;                   /* bit 0: not in this game, bit 1: on */
 static uint64_t g_ws_at;               /* where the search goes on, 0 = start a new one */
 static int64_t g_ws_next, g_ws_t0;
 static void ws_reset(void) {
     for (int k = 0; k < WS_N; k++) { hexb(WS_DEF[k].sig, g_ws_sig[k], 32); hexb(WS_DEF[k].fixed, g_ws_new[k], 8); }
-    g_ws_n = g_ws_range = g_ws_tries = g_ws_seen = g_ws_near = g_ws_done = g_ws_told = 0;
+    g_ws_n = g_ws_range = g_ws_tries = g_ws_seen = g_ws_near = g_ws_done = g_ws_told = g_ws_on = 0;
+    g_ws_mark = -1;
     g_ws_at = 0; g_ws_next = 0;
 }
-/* 0 = the game's bytes, 1 = ours, -1 = anything else */
+/* A site's 8 bytes: 0 = the game's, 1 = ours, 2 = halfway between the two writes of ws_set, -1 = anything else */
+static int ws_form(int k, const uint8_t *b) {
+    const uint8_t *orig = g_ws_sig[k] + 16, *fixed = g_ws_new[k];
+    if (!memcmp(b, fixed, 8)) return 1;
+    if (memcmp(b, orig, 4)) return -1;
+    return !memcmp(b + 4, orig + 4, 4) ? 0 : !memcmp(b + 4, fixed + 4, 4) ? 2 : -1;
+}
 static int ws_state(int k, uint64_t at) {
     uint8_t b[8] = {0};
-    if (phys_rw(at, b, sizeof b, 0)) return -1;
-    return !memcmp(b, g_ws_sig[k] + 16, 8) ? 0 : !memcmp(b, g_ws_new[k], 8) ? 1 : -1;
+    return phys_rw(at, b, sizeof b, 0) ? -1 : ws_form(k, b);
+}
+static int ws_mark(uint32_t v) {
+    uint32_t c = !v;
+    if (phys_rw(g_base + WS_MARK, &v, 4, 1) || phys_rw(g_base + WS_MARK, &c, 4, 0) || c != v) return -1;
+    g_ws_mark = (int)v;
+    return 0;
 }
 static int ws_put(uint64_t at, const uint8_t *v) {
     uint8_t c[4] = {0};
@@ -81,15 +97,20 @@ static void ws_look(const uint8_t *buf, uint64_t base) {      /* one chunk plus 
         if (b[0] != 0x6a || b[1] != 0x06 || b[2] != 0x86 || b[3] != 0x86) continue;
         int k = 0;
         for (; k < WS_N; k++)
-            if (!memcmp(b, g_ws_sig[k], 16) && !memcmp(b + 24, g_ws_sig[k] + 24, 8) &&
-                (!memcmp(b + 16, g_ws_sig[k] + 16, 8) || !memcmp(b + 16, g_ws_new[k], 8))) break;
+            if (!memcmp(b, g_ws_sig[k], 16) && !memcmp(b + 24, g_ws_sig[k] + 24, 8) && ws_form(k, b + 16) >= 0) break;
         uint64_t at = base + o + 16;
         if (k < WS_N) {
-            if (g_ws_n == (int)(sizeof g_ws_site / sizeof *g_ws_site) || ws_state(k, at) < 0) continue;
+            int st = ws_state(k, at);
+            if (st < 0) continue;
+            if (!g_ws_on) {
+                if (st && ws_set(k, at, 0)) g_ws_bad++; else g_ws_back += st != 0;
+                continue;
+            }
+            if (g_ws_n == (int)(sizeof g_ws_site / sizeof *g_ws_site)) { g_ws_more++; continue; }
             g_ws_site[g_ws_n].k = k; g_ws_site[g_ws_n++].at = at;
             g_ws_seen |= 1 << k;
             lg("Water sun fix: shader %d at %llx", k, (unsigned long long)at);
-        } else if (ws_near(b) && g_ws_near < 8) {
+        } else if (g_ws_on && ws_near(b) && g_ws_near < 8) {
             char hex[65];
             for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", b[i]);
             g_ws_near++;
@@ -100,10 +121,10 @@ static void ws_look(const uint8_t *buf, uint64_t base) {      /* one chunk plus 
 static int ws_search(void) {              /* 1 = a whole search is finished */
     static uint8_t buf[WS_CHUNK + 32];
     int64_t t0 = now_ms();
-    if (!g_ws_at) { g_ws_n = g_ws_seen = g_ws_range = 0; g_ws_at = WS_RANGE[0][0]; g_ws_t0 = t0; }
+    if (!g_ws_at) { g_ws_n = g_ws_more = g_ws_seen = g_ws_range = g_ws_back = g_ws_bad = 0; g_ws_at = WS_RANGE[0][0]; g_ws_t0 = t0; }
     while (now_ms() - t0 < WS_SLICE) {
         if (g_ws_at >= WS_RANGE[g_ws_range][1]) {
-            if (g_ws_range || g_ws_seen == (1 << WS_N) - 1) { g_ws_at = 0; return 1; }
+            if (g_ws_range || (g_ws_on && g_ws_seen == (1 << WS_N) - 1)) { g_ws_at = 0; return 1; }
             g_ws_at = WS_RANGE[++g_ws_range][0];
         }
         if (g_ws_range && g_ws_at == WS_RANGE[0][0]) g_ws_at = WS_RANGE[0][1];     /* looked at first */
@@ -113,10 +134,34 @@ static int ws_search(void) {              /* 1 = a whole search is finished */
     }
     return 0;
 }
+/* Off, but shaders may still be patched: known ones went back at once, and one the game moved, or an earlier payload
+   run left, can be anywhere. So search until one whole search finds none of ours. */
+static void ws_clean(int64_t t) {
+    if (!ws_search()) return;
+    g_ws_tries++;
+    if (!g_ws_back && !g_ws_bad && !ws_mark(0)) {
+        lg("Water sun fix: off, every water shader has the game's bytes (search %d)", g_ws_tries);
+        return;
+    }
+    lg("Water sun fix: off, search %d: %d shader(s) put back, %d not", g_ws_tries, g_ws_back, g_ws_bad);
+    g_ws_next = t + (g_ws_tries < WS_TELL ? 5000 : 300000);
+}
 static void ws_tick(void) {
     int gi = cfg_index("Water sun fix");
     int64_t t = now_ms();
-    if (gi < 0 || !g_on[gi] || t < g_ws_next || gta_age_ms() < WS_START) return;
+    if (gi < 0 || !g_own) return;
+    if (g_on[gi] != g_ws_on) {
+        if (g_ws_on) ws_all(0);
+        ws_reset();
+        g_ws_on = g_on[gi];
+    }
+    if (t < g_ws_next || gta_age_ms() < WS_START) return;
+    if (g_ws_mark < 0) {
+        uint32_t m;
+        if (phys_rw(g_base + WS_MARK, &m, 4, 0)) return;
+        g_ws_mark = m != 0;
+    }
+    if (!g_ws_on) { if (g_ws_mark) ws_clean(t); return; }
     if (g_ws_done) {                      /* found: keep them fixed */
         g_ws_next = t + WS_CHECK;
         if (!ws_all(1)) return;
@@ -128,8 +173,9 @@ static void ws_tick(void) {
     g_ws_tries++;
     int n = 0;
     for (int k = 0; k < WS_N; k++) n += g_ws_seen >> k & 1;
-    lg("Water sun fix: search %d: %d of %d shaders, %d place(s), %lld ms", g_ws_tries, n, WS_N, g_ws_n, (long long)(now_ms() - g_ws_t0));
-    if (n == WS_N && !ws_all(1)) {
+    lg("Water sun fix: search %d: %d of %d shaders, %d place(s), %d more left alone, %lld ms", g_ws_tries, n, WS_N, g_ws_n,
+       g_ws_more, (long long)(now_ms() - g_ws_t0));
+    if (n == WS_N && !ws_mark(1) && !ws_all(1)) {
         g_ws_done = 1; g_ws_next = t + WS_CHECK;
         lg("Water sun fix: on");
         if (!(g_ws_told & 2)) notify("Water sun fix on");
@@ -143,11 +189,9 @@ static void ws_tick(void) {
     notify("Water sun fix: the water shaders it knows are not in this game, so nothing was changed");
 }
 static int wsr_get(void) { int i = cfg_index("Water sun fix"); return i < 0 ? -1 : g_on[i]; }
-static int wsr_set(int v) {
+static int wsr_set(int v) {               /* ws_tick does the rest within 50 ms */
     int i = cfg_index("Water sun fix");
     if (i < 0) return -1;
-    if (!v && ws_all(0)) lg("Water sun fix: off: a shader could not be put back (the next game start has the game's own)");
-    ws_reset();
     g_on[i] = v;
     return 0;
 }
