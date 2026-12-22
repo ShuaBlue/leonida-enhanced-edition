@@ -568,12 +568,13 @@ static const struct pline gNC[] = {
   {0x8386fdf, 7, "80bf5c04000000", "e91cb148069090"},   /* pad manager update, before the button events -> pad_entry */
   {0x6b98edb, 5, "e8608146f9", "e83895c707"},   /* native PLAYER_PED_ID: its lock call -> tick, which takes the lock */
 };
-/* Menu music off: the music of the pause menu and the map (frontend audio entity 0xCC464E0, update 0x47FA610). Line 0
-   makes its idle state read the suppress byte (0 or 1) as set: it never starts. Line 1 makes the "should it play" test
-   0x4800580 answer 0 (ret after its xor eax, eax): music that plays stops and gives its streaming slot back. */
+/* Menu music off: the music of the pause menu and the map (frontend audio entity 0xCC464E0, update 0x47FA610). Both
+   sites are reached only with one of them open and the script flag PlayMenuMusic (counter 0xD66BC5C) not set. Line 0
+   leaves the idle state without a start. Line 1 makes the "should it play" test 0x4800580 answer with the flag alone:
+   music that plays stops and gives its streaming slot back. Music a script asks for plays as in the game. */
 static const struct pline gMM[] = {
-  {0x47fb22f, 1, "00", "ff"},
-  {0x4800582, 1, "40", "c3"},
+  {0x47fb2f8, 7, "803d21abeb0900", "eb339090909090"},
+  {0x48005b5, 7, "803d6458eb0900", "e9c10000009090"},
 };
 /* Menu music radio (asm/menu_radio.asm): the player's radio plays on in the pause menu and on the map. Hooks: the
    player's playing emitter in the radio update, the menu test of audio timer 3, the paused state of audio timer 2.
