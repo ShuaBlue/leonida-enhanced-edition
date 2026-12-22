@@ -152,7 +152,7 @@ static const struct pline g4[] = {   /* No depth of field: the post effects read
   {0x36f0bc0, 2, "0f84", "0f81"},
   {0x36f0e3f, 1, "74", "71"},
   {0x36f2d42, 2, "0f84", "0f81"},
-  {0x36f8143, 2, "0f84", "0f81"},
+  {0x36f8143, 6, "0f8448020000", "0f8140020000"},   /* to 0x36F8389: the clear of the flag 0x36F0D68 sets still runs */
 };
 static const struct pline g5[] = {
   {0x432c7a0, 16, "e94be8ffffcccccccccccccccccccccc", "817f04a45f0e057502ebe8e940e8ffff"},
