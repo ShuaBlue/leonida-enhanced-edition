@@ -14,7 +14,8 @@ u32 REQ_COUNT = POOL + 2, UI_FLAGS;
 u16 CATEGORY_COUNT = 1, RECORD_COUNT = 2;
 
 enum { HEAD = 1, UNKNOWN = 7, UNKNOWN2, SHIRT = 0xB7174333, PANTS = 0x1D4C528A, SHOES = 0xD7C6BADD, SOCKS = 0x7B420F92, DRESS = 0xE067789F,
-       WATCH = 0x7FE84E9E, HAIR = 0x864B03AE, HELMET = 0x119F1244, BAG = 0xA0D27180, VEST = 0x485EE834, GROUP = 0x44E21C90 };
+       WATCH = 0x7FE84E9E, HAIR = 0x864B03AE, HELMET = 0x119F1244, BAG = 0xA0D27180, VEST = 0x485EE834,
+       PACK = 0x51385A91, GROUP = 0x44E21C90 };
 enum { LOADS, AT_ONCE, FAILS_AT_ONCE, REFUSED };                /* what the next commit does */
 static struct item lists[8][64];
 static struct { u32 hash, variation, unused[2], group; } worn_now[48];
@@ -212,6 +213,7 @@ int main(void) {
     static const u32 jason[] = {0xB82D0DBA, 0xB7174333, 0x1D4C528A, 0x7B420F92, 0xD7C6BADD};
     for (u32 i = 0; i < 5; i++) assert(is_garment(jason[i]));
     assert(is_fixed(0x7FE84E9E) && !is_garment(0x5FC29285) && !is_fixed(0x5FC29285));   /* watches; neckwear is neither */
+    assert(is_fixed(PACK) && is_fixed(0x9EE0C21A) && !is_garment(PACK));   /* the parachute pack and the loot bag */
 
     /* the first game ever, with an undressed player and no list: the press puts the game's own outfit on. A helmet is none */
     set_slot(0, full + 2, 3);
@@ -317,6 +319,15 @@ int main(void) {
         assert(has(SHIRT, 2) && has(PANTS, 3) && has(SHOES, 4) && has(WATCH, 7) && has(VEST, 1) && has(HELMET, 1) && has(BAG, 1) && worn_n == 9);
         assert(!w->undressed && in_use() == 0);
         wear(full, 6); run(5);
+
+        /* the parachute pack stays on, is not in the list, and is there once after dressing */
+        { static const struct item jump[] = {{HEAD, 1}, {HAIR, 5}, {SHIRT, 2}, {PANTS, 3}, {SHOES, 4}, {WATCH, 5}, {PACK, 1}};
+          wear(jump, 7); run(5);
+          assert(S.clothes == 3 && press()); finish(0);
+          assert(undressed() && has(PACK, 1) && has(WATCH, 5) && worn_n == 4 && w->count == 3);
+          assert(press()); finish(0);
+          assert(wears(full) && has(PACK, 1) && worn_n == 7);
+          wear(full, 6); run(5); }
 
         /* without a press: dressing failed once, then it is tried again after five seconds */
         assert(press()); finish(0);

@@ -214,6 +214,8 @@ TABLE STAYS[] = {
     0x9925C067, 0xF9AD1A06, 0x119F1244, 0x7505EF42, 0xB8F8D0AE,  /* hats, headwear, helmets, masks, bandanas */
     0xBF718B3A, 0xEABE0032,                                      /* wraps, gloves */
     0xA0D27180, 0x8D150D40, 0xB57E3AA1, 0x36F78B53, 0x84FC5965,  /* backpacks, handbags, dufflebags, bagstraps, bagclips */
+    0x51385A91, 0x9EE0C21A,                                      /* loot_parachute: the worn pack, one piece (read on the console,
+                                                                    item FCD26D04); loot_bag */
     0x0BEFAAF4, 0x9BD332FB, 0xE193801E, 0xECA1A362,              /* holsterswaist, .. shoulder, .. leg, .. arm */
     0xBC87A0F7, 0xE6D5B700, 0x1ED4D745,                          /* slings, gunstraps, parachutes */
     0x485EE834, 0xF8BB65BE, 0x23858DCE, 0x8E88BCDE,              /* vests, armortorso, armorarm, armorleg */
