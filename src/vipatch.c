@@ -3437,10 +3437,9 @@ static int mm_set(int v) {
     uint16_t none = 0;
     if (mm_get() < 0) return -1;
     if (v < 2) return live_write(gMR, MR_N, 0) || live_set("Menu music off", v) ? -1 : 0;
-    if (phys_rw(g_base + MR_S, &none, sizeof none, 1) || live_write(gMR, MR_N, 1)) return -1;
-    if (!live_set("Menu music off", 1)) return 0;
-    live_write(gMR, MR_N, 0);                              /* never the radio over the menu's own music */
-    return -1;
+    /* Off first: never the radio over the menu's own music, and a payload stopped in between leaves a plain Off */
+    if (live_set("Menu music off", 1) || phys_rw(g_base + MR_S, &none, sizeof none, 1)) return -1;
+    return live_write(gMR, MR_N, 1);
 }
 
 struct orow {
