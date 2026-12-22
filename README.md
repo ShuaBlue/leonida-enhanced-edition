@@ -57,7 +57,7 @@ Updating while GTA VI runs: restart the game, or parts of the old version stay i
 | 1080p / 720p | off | Renders at a lower resolution for a higher frame rate. With 60 FPS on, one spot ran at 33 fps at 1440p, 44 at 1080p and 55 at 720p (measured). | Yes |
 | PS5 Pro preset (TAA / PSSR) | off | The base PS5 graphics preset on a PS5 Pro, for more fps. | Not yet |
 | PSSR auto exposure | off | PS5 Pro with PSSR: less sky flashing when driving fast. | Not yet |
-| Weather fix | on | Covers a weather edge case that the main game does not: weather that a mission left stuck. For rain, use Rain Fix. | Partly [OPEN: stuck pin test] |
+| Weather fix | on | Covers a weather edge case that the main game does not: weather that a mission left stuck. For rain, use Rain Fix. | Yes |
 | Rain fix | on | Rain days really rain. Without it the forecast says rain but the sky and roads stay dry, because the season rain types have no rain clouds. The 01.003 game update did not fix this. | Yes |
 | Water Sun Fix | off | The sun's path on water dims when clouds cover the sun. It can take about half a minute to show after you switch it on. | Yes |
 | Weather | 0 | Pick one of 17 kinds of weather, 0 = the game's own. A mission's weather goes first, and your pick returns after it. | Yes |
@@ -77,8 +77,8 @@ Updating while GTA VI runs: restart the game, or parts of the old version stay i
 | No criminal profile | off | Crimes no longer lower your criminal profile. | Yes |
 | Gore Dead Bodies | off | Limbs can still be shot off long after someone died. The game stops that after 10 seconds. | Yes |
 | Dismemberment | 0 | Chance in percent that a bullet takes a limb or the head off. 0 = the game's own chance, 100 = every hit. | Yes (at 100) |
-| Explosion Dismemberment | off | An explosion close to someone takes arms, legs and the head off. | [OPEN] |
-| No Clothing | off | R3 + D-pad Up takes Jason's or Lucia's clothes off and puts them back on. | [OPEN] |
+| Explosion Dismemberment | off | An explosion close to someone takes arms, legs and the head off. | Not yet |
+| No Clothing | off | R3 + D-pad Up takes Jason's or Lucia's clothes off and puts them back on. | Yes |
 | Offline Store notice | off | Offline only: Store shows your text from `store.txt` instead of an empty page and a network error. | Yes |
 | Allow recording everywhere | off | The game never pauses PS5 recording or blocks screenshots. | Yes |
 | Smooth steering | off | Small stick movements steer more gently in vehicles. Hot-wiring gets the normal stick. | Yes |

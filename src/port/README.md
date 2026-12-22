@@ -16,13 +16,14 @@ run the check too before they write to the game.
 of them were applied and read back on the console with 01.003.001, except the
 PS5 Pro presets and PSSR auto exposure (no PS5 Pro to test on). What was seen
 working in the game is the README's Tested column. Not checked: Gyro aim with
-the controller moved, First person FOV values, the game's own hidden settings
-rows, and the Weather fix releasing weather a mission left stuck.
+the controller moved, First person FOV values, and the game's own hidden
+settings rows.
 
 New in 2.1 and seen working on the console: Weather and Time of Day, the Water sun fix (all four shaders found), Menu
-Music, the cash steps and the Cash Keypad at an ATM, Gore dead bodies, Dismemberment at 100, No Motion Blur and No depth
+Music, the cash steps at an ATM and in BuckMe, the Cash Keypad, No clothing, Gore dead bodies, Dismemberment at 100, No Motion Blur and No depth
 of field switched live, and Smooth steering's plain stick while hot-wiring.
-[OPEN, fill in after the tests: Explosion dismemberment, No clothing.]
+The Weather fix released a stuck pin after 24 game hours, with the clock pushed forward in steps. Explosion
+dismemberment only has its byte checked: no explosion close to a person was seen.
 
 The settings tab has a row for every option: 48 rows in eight sections,
 132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the
