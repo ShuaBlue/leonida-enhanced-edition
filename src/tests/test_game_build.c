@@ -51,7 +51,7 @@ static size_t check_rows(const struct pline *lines, size_t count, int deferred) 
 /* The World controls are reference data only. Two fields are populated
    by the game's relocations and have zero placeholders in the file. */
 static int uses_shared_data(const struct pline *p) {
-    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS;
+    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC;
 }
 
 static void check_shared(void) {
@@ -60,7 +60,7 @@ static void check_shared(void) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
         if (g->l == g_names) {
-            assert(g->n == 106);
+            assert(g->n == 115);
             for (int j = 0; j < g->n; ++j)
                 for (size_t k = 0; k < COUNT(world_rows); ++k)
                     assert(g->l[j].rva != world_rows[k].rva);
@@ -70,7 +70,9 @@ static void check_shared(void) {
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1);
     total += COUNT(gCFS);
-    assert(total == 137 && reserved == 120);
+    reserved += check_rows(gDM, COUNT(gDM), 1);
+    total += COUNT(gDM);
+    assert(total == 157 && reserved == 135);
     assert(COUNT(world_rows) == 15);
     for (size_t i = 0; i < COUNT(world_rows); ++i) {
         struct pline row = world_rows[i];
@@ -80,7 +82,7 @@ static void check_shared(void) {
         }
         assert(check_rows(&row, 1, 0) == 0);
     }
-    printf("Shared settings and filter: %zu file rows, %zu runtime reservations. "
+    printf("Shared settings, filter and dismemberment: %zu file rows, %zu runtime reservations. "
            "%zu isolated World rows checked%s\n", total - reserved, reserved, COUNT(world_rows),
            image ? " with target file" : "");
 }
@@ -90,7 +92,7 @@ static void check_port(void) {
     assert(!ported(NULL));
     assert(!supported_setting(&(struct pgroup){"Unknown", 0, 0, NULL}));
     assert(!supported_setting(&(struct pgroup){"Weather fix", 0, 1, NULL}));
-    assert(COUNT(GROUPS) == 33);
+    assert(COUNT(GROUPS) == 36);
     assert(ported(g_names) && ported(gGY) && ported(gSN) && ported(gSS));
     size_t active = 0;
     for (size_t i = 0; i < COUNT(GROUPS); i++) {
@@ -107,8 +109,8 @@ static void check_port(void) {
         groups++;
         rows += g->n;
     }
-    assert(groups == 25 && rows == 133);
-    assert(active + ported(gCFS) == COUNT(PORTED));
+    assert(groups == 27 && rows == 135);
+    assert(active + ported(gCFS) + ported(gDM) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);
     printf("%zu candidate groups, %zu rows, %zu pacing and %zu alternate vignette rows checked\n",

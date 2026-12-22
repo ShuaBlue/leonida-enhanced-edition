@@ -226,11 +226,10 @@ static const char CFG_HEAD[] =
     "# so there is no need to edit this file. It is read every time GTA VI starts.\n"
     "# 40 FPS needs 120 Hz output (the 120 Hz switch does it); without it 40 FPS is left out.\n"
     "# Use 60 FPS OR 40 FPS, not both.\n"
-    "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left.\n"
+    "# First person: R3 + D-pad Right. Freecam: R3 + D-pad Left. No clothing: R3 + D-pad Up.\n"
     "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n\n";
 /* features VI-Patch had and Leonida Enhanced dropped: their lines stay in settings.txt and are ignored */
-static const char *const DROPPED[] = { "No clothing", "Mandy replaces Lucia", "Vicky replaces Lucia", "Weather fix Classic",
-                                       "Uncensored", "Gore dead bodies", "Explosion dismemberment" };
+static const char *const DROPPED[] = { "Mandy replaces Lucia", "Vicky replaces Lucia", "Weather fix Classic", "Uncensored" };
 static int dropped_key(const char *k) {
     for (size_t i = 0; i < sizeof DROPPED / sizeof DROPPED[0]; i++) if (!strcasecmp(k, DROPPED[i])) return 1;
     return 0;
@@ -3365,6 +3364,33 @@ static int atm_set(int v) {
         lg("ATM cash steps row: off, the GOT slot could not be put back (the hook stays in and only passes input)");
     return 0;
 }
+static int gdr_get(void) { return live_get("Gore dead bodies"); }
+static int gdr_set(int v) { return live_set("Gore dead bodies", v); }
+static int exr_get(void) { return live_get("Explosion dismemberment"); }
+static int exr_set(int v) { return live_set("Explosion dismemberment", v); }
+/* No clothing (gNC, undress/undress.c). The counters of its state go to the log, so a press that did nothing shows. */
+#define NC_S 0xE813000u
+struct ncst { uint32_t frame, held, hide, pressed, handled, pressed_at, undressed, dressed, refused, blocked, let_through, bare; };
+static struct ncst g_nc;
+static int ncr_get(void) { return g_own ? live_get("No clothing") : -1; }
+static int ncr_set(int v) {
+    uint32_t bare = 0;
+    if (!v && !phys_rw(g_base + NC_S + offsetof(struct ncst, bare), &bare, 4, 0) && bare) {
+        lg("No clothing row: off refused, the player is undressed");
+        notify("No clothing: get dressed first (R3 + D-pad Up), then switch it off");
+        return -2;
+    }
+    return live_set("No clothing", v);
+}
+static void nc_tick(void) {
+    struct ncst s;
+    if (phys_rw(g_base + NC_S, &s, sizeof s, 0)) return;
+    if (s.undressed != g_nc.undressed || s.dressed != g_nc.dressed || s.refused != g_nc.refused ||
+        s.blocked != g_nc.blocked || s.let_through != g_nc.let_through)
+        lg("No clothing: undressed %u, dressed %u, refused %u; script outfits kept off %u, let through %u",
+           s.undressed, s.dressed, s.refused, s.blocked, s.let_through);
+    g_nc = s;
+}
 static int wfr_get(void) { int i = cfg_index("Weather fix"); return i < 0 ? -1 : g_on[i]; }
 static int wfr_set(int v) {
     int i = cfg_index("Weather fix");
@@ -3411,6 +3437,9 @@ static const struct orow OROWS[] = {
     { OWNTOG_TITLE_38, OWNTOG_VAL_38, "vip_rp_vibration", "Remote Play vibration fix", { "Remote Play vibration fix" }, NULL, rpv_get, rpv_set },
     { OWNTOG_TITLE_39, OWNTOG_VAL_39, "vip_allow_recording", "Allow recording everywhere", { "Allow recording everywhere" }, NULL, rec_get, rec_set },
     { OWNTOG_TITLE_40, OWNTOG_VAL_40, "vip_store_notice", "Offline Store notice", { "Offline Store notice" }, NULL, sn_get, sn_set },
+    { OWNTOG_TITLE_42, OWNTOG_VAL_42, "vip_no_clothing", "No clothing", { "No clothing" }, NULL, ncr_get, ncr_set },
+    { OWNTOG_TITLE_43, OWNTOG_VAL_43, "vip_gore_bodies", "Gore dead bodies", { "Gore dead bodies" }, NULL, gdr_get, gdr_set },
+    { OWNTOG_TITLE_45, OWNTOG_VAL_45, "vip_explosion_gore", "Explosion dismemberment", { "Explosion dismemberment" }, NULL, exr_get, exr_set },
     { OWNTOG_TITLE_41, OWNTOG_VAL_41, "vip_hidden_settings", "Unlock hidden settings", { "Unlock hidden settings" }, NULL, NULL, NULL },
 };
 #define NOR (int)(sizeof OROWS / sizeof OROWS[0])
@@ -3505,6 +3534,53 @@ static void tpfov_tick(int pct) {
     int fi = cfg_index("FOV");
     if (fi >= 0 && !g_cfg[fi]) { g_cfg[fi] = 1; if (cfg_set("FOV", 1)) lg("  settings.txt NOT written"); }
     notify("Third person FOV %d%% (not used while Ultrawide is on; else from the next game start)", want);
+}
+/* ---- LEONIDA > World > "Dismemberment" (uint 0..100): 0 = the game's own chance (gDM out), else a weapon hit takes a limb
+   off with at least that chance in percent. The value is kept in dismemberment.txt (no file = 0) and applied once per
+   game when the own block is there, with or without the tab. */
+#define DM_CH   0xE812040u                             /* float 0..1, read by asm/gore_cut.asm */
+#define DM_MAX  100u
+#define DM_FILE DIR_ "/dismemberment.txt"
+static int g_dm = -1, g_dm_row = -1;                   /* percent in this game, value shown in the row; -1 = not yet */
+static uint32_t dm_saved(void) {
+    FILE *f = fopen(DM_FILE, "r"); int v = 0;
+    if (f) { if (fscanf(f, "%d", &v) != 1) v = 0; fclose(f); }
+    return v < 0 || v > (int)DM_MAX ? 0u : (uint32_t)v;
+}
+static int dm_save(uint32_t v) {
+    FILE *f = fopen(DM_FILE, "w");
+    if (!f) return -1;
+    int r = fprintf(f, "%u\n", v) < 0;
+    return fclose(f) || r ? -1 : 0;
+}
+static int dm_apply(uint32_t v) {                      /* the chance first, then the code that reads it */
+    const int n = sizeof gDM / sizeof gDM[0];
+    float chance = (float)v / 100.0f;
+    int st = live_state(gDM, n);
+    if (st < 0) return -1;
+    if (v && phys_rw(g_base + DM_CH, &chance, 4, 1)) return -1;
+    return (v != 0) == st ? 0 : live_write(gDM, n, v != 0);
+}
+static void dm_tick(void) {
+    if (g_dm < 0) {
+        uint32_t v = dm_saved();
+        int r = dm_apply(v);
+        g_dm = r ? 0 : (int)v;
+        if (v) lg("Dismemberment: %u%%%s", v, r ? " NOT applied (bytes not as expected)" : "");
+    }
+    if (!g_tab_ready || !row_here(OWNTOG_TITLE_44, joaat_l("vip_dismemberment"))) { g_dm_row = -1; return; }
+    uint32_t v = (uint32_t)g_dm;
+    if (g_dm_row < 0) { if (!phys_rw(g_base + OWNTOG_VAL_44, &v, 4, 1)) g_dm_row = g_dm; return; }
+    if (phys_rw(g_base + OWNTOG_VAL_44, &v, 4, 0) || (int)v == g_dm_row) return;
+    if (v > DM_MAX) v = DM_MAX;
+    int r = dm_apply(v);
+    if (r) v = (uint32_t)g_dm;                         /* not switched: the row goes back */
+    phys_rw(g_base + OWNTOG_VAL_44, &v, 4, 1);
+    g_dm = g_dm_row = (int)v;
+    if (r) { lg("Dismemberment row: FAILED (bytes not as expected)"); notify("Dismemberment: not switched (see payload.log)"); return; }
+    int w = dm_save(v);
+    lg("Dismemberment row: %u%%%s", v, w ? " (" DM_FILE " NOT written)" : "");
+    if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (the game's own chance)");
 }
 static void rows_tick(void) {
     tog_tick();
@@ -3622,7 +3698,7 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : apply_group(g_base, g))) {
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC ? live_write(g->l, g->n, 1) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
             if (g->l == g_names && g_own) tab_why = st == S_MIXED ? "another mod changed its memory" : "its memory could not be read or written";
             bad++; continue;
@@ -3646,6 +3722,7 @@ static void fov_tick(void) {
     if (ported(gSN)) store_tick();
     fov_read(&t, &p);
     if (g_tab_ready) { rows_tick(); tpfov_tick(t); }
+    if (g_own) { dm_tick(); nc_tick(); }
     if (ported(gGY) && g_own) gy_tick();
     if (!g_game || !g_cave || (t == g_mem_t && p == g_mem_p)) return;
     int first = !g_mem_t, tch = t != g_mem_t;
@@ -3659,7 +3736,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     const int steering = cfg_index("Smooth steering");
     int steering_seen = 0;
-    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
+    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
@@ -3750,6 +3827,7 @@ static int patch_game(uint64_t base, int n) {
     g_own = g_own_pending = 0; g_own_tries = g_own_mapped = g_own_claimed = g_own_gone = 0; g_own_last_n = -1;
     for (int i = 0; i < n; i++)
         if (g_on[i] && in_own(&GROUPS[i])) g_own_pending = 1;
+    if (dm_saved()) g_own_pending = 1;                  /* Dismemberment has no settings.txt line */
     if (radio_wanted()) names_site_reset(base);
 
     int ok = 0, already = 0, skipped = 0, later = 0;

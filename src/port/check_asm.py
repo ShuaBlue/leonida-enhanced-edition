@@ -27,7 +27,30 @@ def check_gyro(tmp, header):
     print("gyro: all three sections match gGY")
 
 
-def check_asm(gyro=False):
+def check_undress(tmp, header):
+    """No clothing: the linked code and the three jumps into it."""
+    src = SRC / "undress"
+    subprocess.run(["nasm", "-f", "elf64", "-o", "undress_stub.o", src / "stub.asm"], cwd=tmp, check=True)
+    subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Os", "-ffreestanding", "-fpie",
+                    "-fvisibility=hidden", "-mno-red-zone", "-fno-asynchronous-unwind-tables", "-fno-stack-protector",
+                    "-fno-builtin", "-fno-jump-tables", "-fno-tree-vectorize", "-mno-avx", "-fcf-protection=none",
+                    "-c", src / "undress.c", "-o", "undress.o"], cwd=tmp, check=True)
+    link = tmp / "undress.ld"
+    link.write_text((src / "link.ld").read_text(encoding="utf-8").replace("stub.o", "undress_stub.o"), encoding="utf-8")
+    subprocess.run(["ld", "-T", link, "-o", "undress.elf", "undress_stub.o", "undress.o"], cwd=tmp, check=True)
+    subprocess.run(["objcopy", "-O", "binary", "-j", ".text", "undress.elf", "undress.bin"], cwd=tmp, check=True)
+    names = subprocess.run(["nm", "undress.elf"], cwd=tmp, check=True, capture_output=True, text=True).stdout
+    at = {f[2]: int(f[0], 16) for f in map(str.split, names.splitlines()) if len(f) == 3}
+    rows = ROW.findall(header.split("struct pline gNC[] = {", 1)[1].split("};", 1)[0])
+    if (tmp / "undress.bin").read_bytes() != b"".join(bytes.fromhex(r[2]) for r in rows[:-3]):
+        raise SystemExit("undress.c differs from gNC")
+    for (site, _, code), name in zip(rows[-3:], ("guard_entry", "pad_entry", "tick")):
+        if int(site, 16) + 5 + int.from_bytes(bytes.fromhex(code)[1:5], "little", signed=True) != at[name]:
+            raise SystemExit(f"gNC: the site {site} does not lead to {name}")
+    print("undress: code and jumps match gNC")
+
+
+def check_asm(compiled=False):
     header = (SRC / "patches.h").read_text(encoding="utf-8")
     # Store and station code use several ranges. Padding between them is
     # compared here but is never part of the individual patch lines.
@@ -44,6 +67,7 @@ def check_asm(gyro=False):
         ("gSS", [0], "asm/smooth_steer"),
         ("gCA", [0], "asm/cash_pad"),
         ("gCFS", [0], "asm/cf_apply_own"),
+        ("gDM", [0], "asm/gore_cut"),
         ("gW21", [0], "asm/uw_fov"),
         ("gW32", [0], "asm/uw_fov"),
     ]
@@ -82,12 +106,13 @@ def check_asm(gyro=False):
             subprocess.run(["nasm", "-f", "bin", "-o", out, SRC / "asm" / (name + ".asm")], check=True)
             if out.read_bytes() != expected:
                 raise SystemExit(f"{name}.asm differs from {symbol}")
-        if gyro:
+        if compiled:
             check_gyro(Path(tmp), header)
+            check_undress(Path(tmp), header)
     print(f"assembly: {len(specs) + len(arrays) + 1} outputs match embedded bytes")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gyro", action="store_true", help="also compare compiler-dependent gyro sections")
-    check_asm(parser.parse_args().gyro)
+    parser.add_argument("--compiled", action="store_true", help="also compare the C parts (gyro, undress), which depend on the compiler")
+    check_asm(parser.parse_args().compiled)

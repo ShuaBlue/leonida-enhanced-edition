@@ -19,8 +19,10 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The settings tab has a row for every option: 39 rows in eight sections,
-114 label keys. [tabrows.py](tabrows.py) adds the 19 rows of 2.0.0 to the
+The gore rows and No clothing (2.1) are checked offline only so far.
+
+The settings tab has a row for every option: 43 rows in eight sections,
+122 label keys. [tabrows.py](tabrows.py) adds 23 rows to the
 relocated 1.2.0 data and gives the seven Gyro rows one description each. The
 World weather and time rows stay excluded. Their 15 donor edits live only in
 [the test data](world_rows.h).
@@ -31,12 +33,12 @@ reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
 ## Offline checks
 
 Run from the repository root in a Linux build environment with Python 3,
-NASM and a C compiler. The optional `--gyro` comparison requires GCC and
+NASM and a C compiler. The optional `--compiled` comparison requires GCC and
 binutils matching the project build image.
 
 ```sh
 python3 -B src/check_caves.py --report
-python3 -B src/port/check_asm.py --gyro
+python3 -B src/port/check_asm.py --compiled
 for test in src/tests/test_*.c; do
     output="/tmp/$(basename "$test" .c)"
     cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc "$test" -o "$output" && "$output" || exit 1
@@ -60,16 +62,16 @@ group to its `LIVE` table when a row starts switching it live.
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
 puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
 
-The comparison covers 133 candidate rows, six pacing rows and two alternate
-vignette rows. Of those, 130 have original bytes in the target file. The
+The comparison covers 135 candidate rows, six pacing rows and two alternate
+vignette rows. Of those, 132 have original bytes in the target file. The
 remaining 11 expect zero-filled padding at the end of the code segment.
 Only a live check can confirm that padding. Some options share addresses,
 so the row count includes repeats. The assembly check compares rebuilt bytes
 with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
-The six deferred settings that use the shared block and the colour filter
-have a separate check. Of 137 rows, 17 have file bytes and 120 expect runtime
+The seven deferred settings that use the shared block, the colour filter and
+Dismemberment have a separate check. Of 157 rows, 22 have file bytes and 135 expect runtime
 storage. For the 15 excluded World rows, 13 compare directly and two check
 zero placeholders for relocated pointers. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline

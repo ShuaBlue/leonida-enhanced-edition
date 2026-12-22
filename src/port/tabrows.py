@@ -118,6 +118,16 @@ ROWS = [
     (40, "vip_store_notice", "Offline Store Notice",
      "Hides the Store dot, and the Store shows a short notice instead of a network error (text in "
      "/data/leonida-ee/store.txt).", "system", 0x3DE, 0),
+    (42, "vip_no_clothing", "No Clothing",
+     "Hold R3 and press D-pad Up, on foot or driving: Jason or Lucia takes the clothes off, and the same again puts them "
+     "back on. Get dressed before you save or close the game.", "world", 0x3DC, 0),
+    (43, "vip_gore_bodies", "Gore Dead Bodies",
+     "Limbs can still be shot off long after someone died. The game stops that after 10 seconds.", "world", 0x3DB, 0),
+    (44, "vip_dismemberment", "Dismemberment",
+     "Chance in percent that a bullet takes a limb or the head off, whole arms and legs too. 0 = the game's own chance, "
+     "100 = every hit.", "world", 0x3DA, 100),
+    (45, "vip_explosion_gore", "Explosion Dismemberment",
+     "An explosion close to someone takes arms, legs and the head off.", "world", 0x3D9, 0),
     (41, "vip_hidden_settings", "Unlock Hidden Settings",
      "The game's hidden settings and this LEONIDA tab. Off: both are gone from the next game start (Custom Radio on "
      "keeps the tab). To get them back, set Unlock hidden settings=1 in /data/leonida-ee/settings.txt.",

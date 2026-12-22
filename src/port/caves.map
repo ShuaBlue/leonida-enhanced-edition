@@ -30,7 +30,7 @@ bss    | 0xE6E3180 | 0xE6E31C0   | Custom radio           |          | name capt
 bss    | 0xE6E3200 | 0xE6E32C0   | Unlock hidden settings |          | list, both pointers target 0xE6E3220
 bss    | 0xE6E3380 | 0xE6E3450   | Unlock hidden settings |          | row blocks 19 and 20
 bss    | 0xE6E3500 | 0xE6E3BE8   | Unlock hidden settings |          | row blocks 0 through 16
-bss    | 0xE6E3D00 | 0xE6E3DA8   | Unlock hidden settings |          | 42 row values (slots 4, 21 and 22 inert)
+bss    | 0xE6E3D00 | 0xE6E3DB8   | Unlock hidden settings |          | 46 row values (slots 4, 21 and 22 inert)
 bss    | 0xE6E3E00 | 0xE6E3E80   | Freecam                |          | state
 bss    | 0xE6E3E80 | 0xE6E3EC0   | 120 Hz                 |          | state
 bss    | 0xE6E3F20 | 0xE6E3F30   | Unlock hidden settings |          | requests
@@ -60,4 +60,7 @@ own    | 0xE803900 | 0xE803A00   | ATM cash steps         |          | pad
 own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | state
 own    | 0xE804EC0 | 0xE80A000   | Unlock hidden settings |          | tab records, row list, labels, strings, 2.0.0 row objects
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel labels
+own    | 0xE812000 | 0xE812080   | Dismemberment          |          | cut chance, value at +0x40
+own    | 0xE812100 | 0xE813000   | No clothing            |          | undress/link.ld .text
+own    | 0xE813000 | 0xE813200   | No clothing            |          | state (undress.c struct state)
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks
