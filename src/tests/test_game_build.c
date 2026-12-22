@@ -56,14 +56,14 @@ static void check_shared(void) {
     for (size_t i = 0; i < COUNT(GROUPS); ++i) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
-        assert(g->l != g_names || g->n == 126);
+        assert(g->l != g_names || g->n == 128);
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1) +
                 check_rows(gCAL, COUNT(gCAL), 1);
     total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR) + COUNT(gCAL);
-    assert(total == 181 && reserved == 151);
+    assert(total == 183 && reserved == 151);
     printf("Shared settings, filter, dismemberment, World rows and cash screens: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }
@@ -90,7 +90,7 @@ static void check_port(void) {
         groups++;
         rows += g->n;
     }
-    assert(groups == 27 && rows == 134);
+    assert(groups == 27 && rows == 136);
     assert(active + ported(gCFS) + ported(gDM) + ported(gWR) + ported(gCAL) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);

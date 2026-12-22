@@ -8,7 +8,7 @@ layout.py relocates the v1.2.0 tab data and then calls extend() here; --verify c
 * the row list leaves the BSS tail (0xE6E32C0, 24 slots) for ROW_LIST in the own block, and the row-add cave's
   `lea rbx` (patches.h line 0xE8188D4) points there;
 * two 1.2.0 rows change section (Radio Volume to Radio, Skip Intro Logos to System), and the seven Gyro rows get
-  one description each instead of a shared one (RETEXT);
+  one description each instead of a shared one, and No Motion Blur a true one (RETEXT);
 * the new rows' title records (TITLES), row objects (OBJECTS) and u32 values (BSS slots from 23) are added.
 
 Record formats (decoded from the 1.2.0 data, notes/ee200-tabrows.md): a title record is 20 u32 words {page, page,
@@ -54,7 +54,8 @@ MOVED = {
     0xF456E802: ("system", 0x3E2),  # Skip Intro Logos, was Game Start
 }
 # 1.2.0 rows that get their own description: title hash -> (description key, text). In 1.2.0 the seven Gyro rows
-# shared one text (label 0x7F70E965), which started "(off by default)" even on a row that showed On.
+# shared one text (label 0x7F70E965), which started "(off by default)" even on a row that showed On. No Motion Blur's
+# text said the game's own setting only lowers the blur; at 0 it removes it.
 RETEXT = {
     0xA9D5ACF6: ("vip_gyro_aim_desc", "Hold L2 on foot and turn the controller to aim. The Gyro rows below set where "
                  "it works, how fast it turns and which way."),
@@ -64,11 +65,13 @@ RETEXT = {
     0xDE138BE8: ("vip_gyro_sens_y_desc", "How fast gyro aim turns up and down. 10 = 1:1 (1 to 30)."),
     0x06B41B53: ("vip_gyro_inv_x_desc", "Turning the controller left or right moves the aim the other way."),
     0x3B948517: ("vip_gyro_inv_y_desc", "Tilting the controller up or down moves the aim the other way."),
+    0x875C11E4: ("vip_no_motion_blur_text", "Removes the motion blur when you drive fast or turn the camera. The game's "
+                 "Motion Blur Strength keeps its value and counts again when this is off."),
 }
 # 1.2.0 labels nothing shows any more: Experimental and Game Start (sections now empty), the old Radio row and
-# Car Only row with their descriptions (no row since 1.2.0), and the shared Gyro text (RETEXT). The inert rows 4, 21
-# and 22 keep their Unused labels.
-DROPPED = {0x4EFABB6A, 0xDB978DFC, 0x3D69EFD6, 0x10F5829C, 0x0FDCBE8C, 0x57A7FFE2, 0x7F70E965}
+# Car Only row with their descriptions (no row since 1.2.0), the shared Gyro text and No Motion Blur's old one
+# (RETEXT). The inert rows 4, 21 and 22 keep their Unused labels.
+DROPPED = {0x4EFABB6A, 0xDB978DFC, 0x3D69EFD6, 0x10F5829C, 0x0FDCBE8C, 0x57A7FFE2, 0x7F70E965, 0x1654789A}
 
 NEXT = " Applies the next time you start the game."
 # The new rows: (slot, key, title, description, section, row priority, max or 0 for on/off). The slot numbers the
