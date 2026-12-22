@@ -2,7 +2,7 @@
 
 A payload that patches Grand Theft Auto VI on a jailbroken PS5 while the game runs: a higher frame rate with 120 Hz output, weather and
 rain fixes, a radio station with your own music, camera and picture options, and a LEONIDA tab in the game's
-settings. A continuation of [VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3, based on VI-Patch 1.9.5.
+settings. Focused on fixes and quality of life.
 
 **For GTA VI version 01.003.001 only.** Tested on `PPSA38500`. `PPSA01547` and `PPSA29660` are accepted only when
 their game code is identical to it (not tested by us). It checks the game first: on any other version, or when another
@@ -27,7 +27,7 @@ mod changed the code it checks, it changes nothing and says so in a notification
 2. In [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager), upload it and add it to the autoload list
    after kstuff. Or add this source (Settings, Manage Sources) to install and update it from there:
    `https://github.com/lowbit/leonida-enhanced-edition/releases/latest/download/payloads.json`
-3. Take VI-Patch out of autoload: only one of the two can run.
+3. Take any other GTA VI patch payload out of autoload: only one can run.
 4. Reboot, or load it from Payload Manager, then start GTA VI. A notification says how many patches went in.
 
 Load it before GTA VI starts (autoload does that). Loaded later, 120 Hz and 40 FPS stay off and the Close game fix
@@ -41,8 +41,6 @@ comes too late.
   and `Unlock hidden settings=1` in settings.txt (or Custom radio on) brings it back.
 - Custom radio music: `/data/leonida-ee/radio/` (MP3, FLAC, OGG, WAV). Subfolders are playlists, each with an optional
   `cover.png` or `cover.jpg`. A `radio` folder on a USB drive or extended storage works too.
-- Coming from VI-Patch: your settings and music move over by themselves at the first start. `/data/vi-patch/` is kept,
-  with a note that says what moved.
 - Do not run HQ Cash Control together with ATM cash steps: both would step the ATM amount.
 - Log: `/data/leonida-ee/payload.log`.
 
@@ -87,5 +85,5 @@ release on GitHub with the ELF and its SHA-256.
 
 ## Thanks
 
-Thanks to everyone who contributed to VI-Patch and to Leonida Enhanced Edition. Third-party code and its licences:
+Thanks to everyone who contributed to Leonida Enhanced Edition. Third-party code and its licences:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
