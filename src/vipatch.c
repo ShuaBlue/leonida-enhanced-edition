@@ -3271,6 +3271,7 @@ static void cf_tick(void) {
 }
 #include "weather_runtime.h"
 #include "world_rows.h"
+#include "water_sun.h"
 
 static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime across all users, 0 if none */
     int64_t newest = 0;
@@ -3447,6 +3448,7 @@ static const struct orow OROWS[] = {
     { OWNTOG_TITLE_30, OWNTOG_VAL_30, "vip_freecam", "Freecam", { "Freecam" }, NULL, fcr_get, fcr_set },
     { OWNTOG_TITLE_31, OWNTOG_VAL_31, "vip_weather_fix", "Weather fix", { "Weather fix" }, NULL, wfr_get, wfr_set },
     { OWNTOG_TITLE_32, OWNTOG_VAL_32, "vip_rain_fix", "Rain fix", { "Rain fix" }, NULL, rfr_get, rfr_set },
+    { OWNTOG_TITLE_49, OWNTOG_VAL_49, "vip_water_sun", "Water sun fix", { "Water sun fix" }, NULL, wsr_get, wsr_set },
     { OWNTOG_TITLE_33, OWNTOG_VAL_33, "vip_no_criminal_profile", "No criminal profile", { "No criminal profile" }, NULL, NULL, NULL },
     { OWNTOG_TITLE_34, OWNTOG_VAL_34, "vip_atm_steps", "ATM cash steps", { "ATM cash steps" }, NULL, atm_get, atm_set },
     { OWNTOG_TITLE_35, OWNTOG_VAL_35, "vip_smooth_steering", "Smooth steering", { "Smooth steering" }, NULL, ss_get, ss_set },
@@ -3766,6 +3768,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     rf_reset(); g_rf_nundo = 0;
     wf_reset();
     world_reset();
+    ws_reset();
     ca_reset();
     g_guard_told = 0;
     for (;;) {
@@ -3801,6 +3804,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             int nap = g_ca.drive ? 4 : 50;                         /* ATM picker open: ca_fast every 4 ms */
             usleep((useconds_t)(wait < nap ? wait : nap) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
+            if (!g_ca.drive) ws_tick();
             if (!g_own) continue;
             if (ported(gCA)) ca_fast();
             if (g_ca.drive && now_ms() < pad_at) continue;         /* the 50 ms ticks keep their own clock */

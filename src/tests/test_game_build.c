@@ -56,13 +56,13 @@ static void check_shared(void) {
     for (size_t i = 0; i < COUNT(GROUPS); ++i) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
-        assert(g->l != g_names || g->n == 122);
+        assert(g->l != g_names || g->n == 124);
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1);
     total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR);
-    assert(total == 169 && reserved == 144);
+    assert(total == 171 && reserved == 146);
     printf("Shared settings, filter, dismemberment and World rows: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }
@@ -72,7 +72,7 @@ static void check_port(void) {
     assert(!ported(NULL));
     assert(!supported_setting(&(struct pgroup){"Unknown", 0, 0, NULL}));
     assert(!supported_setting(&(struct pgroup){"Weather fix", 0, 1, NULL}));
-    assert(COUNT(GROUPS) == 36);
+    assert(COUNT(GROUPS) == 37);
     assert(ported(g_names) && ported(gGY) && ported(gSN) && ported(gSS));
     size_t active = 0;
     for (size_t i = 0; i < COUNT(GROUPS); i++) {

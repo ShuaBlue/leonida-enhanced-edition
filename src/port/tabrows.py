@@ -99,6 +99,8 @@ ROWS = [
      "scripts leave behind are cleared.", "world", 0x3E8, 0),
     (32, "vip_rain_fix", "Rain Fix",
      "Rain days and showers get their rain clouds back, so rain falls at the strength the game sets.", "world", 0x3E7, 0),
+    (49, "vip_water_sun", "Water Sun Fix",
+     "The sun's path on water dims when clouds cover the sun. Under a clear sky nothing changes.", "world", 0x3E4, 0),
     (33, "vip_no_criminal_profile", "No Criminal Profile",
      "Crimes no longer lower your criminal profile." + NEXT, "world", 0x3E6, 0),
     (34, "vip_atm_steps", "ATM Cash Steps",
