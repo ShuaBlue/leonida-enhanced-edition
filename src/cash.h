@@ -50,6 +50,10 @@
 #define CA_GAP_MS 35                      /* after the game made a step, before the next one */
 #define CA_TAKE_MS 500                    /* a press the game does not read in this time is withdrawn */
 #define CA_SETTLE_MS 400                  /* a press it read has to show in the amount by then */
+#define CA_SETTLE_FRAMES 3                /* and the game has to have run: in a stall the step is still to come */
+#define CA_STALL_MS 5000                  /* the longest stall waited for */
+#define CA_OTHERS 3                       /* steps of another size on the way to a typed amount, then it is left */
+#define CA_NO_REPEAT_MS 60000             /* the ATM does not repeat a step it thinks lies this far ahead */
 #define CA_MISS_MS 20                     /* a picker that is not there for this long is closed */
 #define CA_BM_REST_LO 200                 /* BuckMe: this long after a press the game may be about to end its step ... */
 #define CA_BM_REST_HI 600                 /* ... (300 ms), so the next one waits until it has, or until then */
@@ -108,8 +112,8 @@ static struct {
     int drive; struct ca_pick pk; int64_t miss_t;   /* since when the picker cannot be read, 0 = it can */
     int fails, skip;                      /* steps the game did not make; 1 = this picker is left to the game */
     /* the step under way: phase, the amount it goes to, its last press (from, way, size in $, how long the key
-       seems held) and when, $1 presses instead */
-    struct { int phase, taken, heard, dir, shorts, typed, again; int32_t start, goal, from, size, held; uint32_t seq; int64_t t; } op;
+       seems held) and when, $1 presses instead, frames the game ran since it read the press (by its clock) */
+    struct { int phase, taken, heard, dir, shorts, others, typed, again, frames; int32_t start, goal, from, size, held, clock; uint32_t seq; int64_t t; } op;
     /* keypad: ready = its hook is in; step = what we wait for; the amount typed (-1 = none) for the picker it was typed at */
     struct { int ready, step, withdrawn, shown, triangle; uint32_t ask, seq; int32_t typed; int64_t t, up_at; } kp;
     struct ca_buttons keys; int64_t done_ms, pressed_t;   /* the last step's end, the game's last read of a press */
@@ -373,13 +377,21 @@ static int ca_set_active(int on) {
 
 /* ---- one step: hide the pad, look at it once more, then press until the amount is there */
 enum { OP_NONE, OP_HIDE, OP_PRESS, OP_NEXT };
-/* The size of the game's next step. BuckMe: what it had, a press adds $100. ATM: it looks like a key held for so long. Every frame without a key down clears it again, so it
-   is written until the game took the press; +0x78 last, because the game looks at that first. */
+/* The size of the game's next step. BuckMe: what it had, a press adds $100. ATM: it looks like a key held for so long.
+   Every frame without a key down clears it, and a stall makes it older (a second more is the next size), so it is
+   written again until the game took the press; +0x78 last, because the game looks at that first. */
 static int ca_size_set(const struct ca_pick *p) {
     int32_t now = 0;
     if (p->kind == CA_BUCKME) return ca_wr32(p->obj + CA_BM_STEP, (uint32_t)(g_ca.op.size - CA_BM_UNIT));
     if (ca_rd(g_base + CA_CLOCK, &now, 4)) return -1;
     return ca_wr32(p->obj + CA_AT_SINCE, (uint32_t)(now - g_ca.op.held)) || ca_wr32(p->obj + CA_AT_DIR, (uint32_t)g_ca.op.dir) ? -1 : 0;
+}
+/* The ATM made our step and may still see the key down: after a stall it would repeat it. With the last step ahead of
+   its clock it does not, until the key comes up; that clears the fields. */
+static void ca_no_repeat(const struct ca_pick *p) {
+    int32_t now = 0;
+    if (p->kind != CA_ATM || !p->dir || ca_rd(g_base + CA_CLOCK, &now, 4)) return;
+    ca_wr32(p->obj + CA_AT_LAST, (uint32_t)(now + CA_NO_REPEAT_MS));
 }
 static void ca_size_clear(void) {         /* a size nothing used, if it is still there and the object still is the picker */
     uint64_t at = g_ca.pk.obj, cls = 0; int32_t dir = 0, last = 1, size = 0;
@@ -415,7 +427,10 @@ static int ca_kp_withdraw(void) {         /* no number pad any more, unless the 
     return ca_rd(g_base + CA_KP_ST + 4, &done, 4) || ca_wr32(g_base + CA_KP_ST, done);
 }
 static void ca_stop(const char *why) {
+    uint64_t cls = 0;
     ca_op_drop();
+    /* a direction the game did not see come up would make its own next step a large one */
+    if (g_ca.pk.kind == CA_ATM && !ca_rd(g_ca.pk.obj, &cls, 8) && ca_is_screen(cls)) ca_wr32(g_ca.pk.obj + CA_AT_DIR, 0);
     if (g_ca.kp.step == KP_ASKED) ca_kp_withdraw();
     if (g_ca.kp.step && g_ca.kp.typed >= 0) notify("$%d was not entered. The amount did not change.", (int)g_ca.kp.typed);
     g_ca.kp.step = KP_NONE;
@@ -437,7 +452,7 @@ static void ca_op_press(const struct ca_pick *p, const struct ca_st *s, int64_t 
     g_ca.op.dir = g_ca.op.goal > p->amount ? 1 : -1;
     if (p->kind == CA_ATM) {
         int i = ca_size(p, g_ca.op.goal);
-        g_ca.op.size = CA_SIZES[i]; g_ca.op.held = i * 1000 + 500;
+        g_ca.op.size = CA_SIZES[i]; g_ca.op.held = i * 1000 + 50;
     }
     if ((g_ca.op.size > 1 && ca_size_set(p)) || ca_wr32(g_base + CA_ST + 0x20, g_ca.op.dir > 0 ? CA_RIGHT : CA_LEFT) ||
         ca_wr32(g_base + CA_ST + 0x24, s->preq + 1)) ca_op_failed("the press was not written", 0, t);
@@ -459,19 +474,33 @@ static void ca_op_tick(const struct ca_pick *p, const struct ca_st *s, int64_t t
     }
     g_ca.op.heard |= p->kind == CA_BUCKME && p->step >= g_ca.op.size;
     int made = ca_made(p, g_ca.op.from, g_ca.op.dir, g_ca.op.size);
+    if (made < 0 && g_ca.op.typed && ++g_ca.op.others <= CA_OTHERS) {   /* a long stall makes a larger one: on to the amount from there */
+        lg("ATM cash steps: the game made another step ($%d), going on to $%d", (int)p->amount, (int)g_ca.op.goal);
+        ca_no_repeat(p);
+        if (p->amount == g_ca.op.goal) { ca_op_end(t); return; }
+        g_ca.op.phase = OP_NEXT; g_ca.op.t = t;
+        return;
+    }
     if (made < 0) { ca_op_failed("the game made another step", 1, t); return; }
     if (made) {
+        ca_no_repeat(p);
         g_ca.fails = 0;
         if (p->amount == g_ca.op.goal || p->kind == CA_BUCKME) {   /* BuckMe stops at limits of its own */ ca_op_end(t); return; }
         if (made == 2 && ++g_ca.op.shorts > CA_SHORT) { ca_op_failed("the game only steps by $1", 1, t); return; }
         g_ca.op.phase = OP_NEXT; g_ca.op.t = t;
         return;
     }
-    if (p->kind == CA_ATM && g_ca.op.size > 1 && !p->dir && !p->last) ca_size_set(p);
+    if (p->kind == CA_ATM && g_ca.op.size > 1 && !p->last) ca_size_set(p);
     if (!g_ca.op.taken) {
-        if (s->preq == s->pack) { g_ca.op.taken = 1; g_ca.op.t = g_ca.pressed_t = t; }
+        if (s->preq == s->pack) { g_ca.op.taken = 1; g_ca.op.frames = 0; g_ca.op.t = g_ca.pressed_t = t; }
         else if (late) ca_op_failed("the game read no input", 0, t);
-    } else if (t - g_ca.op.t > CA_SETTLE_MS) {
+        return;
+    }
+    int32_t clock = 0;
+    if (ca_rd(g_base + CA_CLOCK, &clock, 4)) return;
+    if (clock != g_ca.op.clock) { g_ca.op.clock = clock; g_ca.op.frames++; }
+    if (t - g_ca.op.t > CA_STALL_MS) { ca_op_failed("the game stood still", 1, t); return; }
+    if (t - g_ca.op.t > CA_SETTLE_MS && g_ca.op.frames >= CA_SETTLE_FRAMES) {
         if (g_ca.op.again) { g_ca.op.again--; ca_op_press(p, s, t); return; }
         if (!g_ca.op.heard) { ca_op_failed("the game did not make the step", 0, t); return; }
         ca_input_end(&g_ca.keys);        /* the step grew and the amount stayed: BuckMe is at a limit */

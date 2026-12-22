@@ -173,14 +173,17 @@ static void stub(uint32_t rva, uint64_t fn) { uint8_t *p = image + rva; p[0] = 0
 
 /* ---- one ms at a time; the frame's pad read and its script code are apart, so the payload runs in between */
 static int frame_ms = 16, nap_ms = 4, alive = 1;
+static int64_t stall_at, stall_end;       /* the game does not run in between; its clock does */
 static void run(int ms) {
     for (; ms > 0; ms--) {
         now++;
         if (dialog.up && now - dialog.since > 100) system_has_pad = 1;
         image[0xDF82648] = (uint8_t)system_has_pad;
-        if (now % frame_ms == 0) frame_pad();
-        if (now % frame_ms == 1) main_loop();
-        if (now % frame_ms == frame_ms * 2 / 5) frame_script();
+        if (now < stall_at || now >= stall_end) {
+            if (now % frame_ms == 0) frame_pad();
+            if (now % frame_ms == 1) main_loop();
+            if (now % frame_ms == frame_ms * 2 / 5) frame_script();
+        }
         if (alive && now % nap_ms == 0) ca_fast();
         if (alive && now % 50 == 0) ca_tick();
     }
@@ -355,6 +358,23 @@ static void test_keypad(void) {
         assert(!paid || paid == to_pay());
         assert(to_pay() == screen && (screen == 20000 || notes));
     }
+    /* a stall after the dialog: a hold that got older meanwhile must not make a larger step */
+    for (int len = 100; len <= 1500; len += 200) for (int at = 100; at < 1500; at += 7) {
+        open_atm(4, 100); ask();
+        deaf_until = now + 600;
+        answer(1, "1234", CROSS, 20);
+        stall_at = now + at; stall_end = stall_at + len;
+        run(at + len + 6000);
+        if (screen > 1234) fprintf(stderr, "1234 typed, $%d on screen (stall of %d ms after %d ms)\n", screen, len, at);
+        assert(screen <= 1234 && to_pay() == screen && (screen == 1234 || notes));
+    }
+    for (int len = 100; len <= 1500; len += 200) for (int at = 0; at < 120; at++) {   /* and a held key makes only its own steps */
+        open_atm(4, 5000);
+        stall_at = now + at; stall_end = stall_at + len;
+        press(CA_R1); run(at + len + 60); let_go(); run(3000);
+        assert(to_pay() == screen && (screen - 5000) % 100 == 0);
+    }
+    stall_at = stall_end = 0;
     static const struct { int ends; const char *text; int says; } nothing[] = {
         { 2, "500", 0 }, { 1, "", 0 }, { 1, "5", 1 }, { 1, "20001", 1 }, { 1, "999999999", 1 }, { 1, "12.5", 1 }, { 3, "500", 0 },
     };
