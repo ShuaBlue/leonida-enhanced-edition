@@ -633,7 +633,7 @@ struct vtog { uint32_t title_rva; const char *key; uint32_t val_rva; const struc
 static const struct vtog TOG[] = {
     { OWNTOG_TITLE_0, "vip_no_vignette",   OWNTOG_VAL_0, g3, 2, g3_xml, 2, "No Vignette", 0 },
     { OWNTOG_TITLE_1, "vip_no_dark_edges", OWNTOG_VAL_1, gD, 5, NULL, 0, "No Dark Edges", 0 },
-    { OWNTOG_TITLE_2, "vip_no_dof",        OWNTOG_VAL_2, g4, 1, NULL, 0, "No depth of field", 0 },
+    { OWNTOG_TITLE_2, "vip_no_dof",        OWNTOG_VAL_2, g4, 4, NULL, 0, "No depth of field", 0 },
     { OWNTOG_TITLE_3, "vip_no_lens_flare", OWNTOG_VAL_3, gL, 2, NULL, 0, "No lens flare", 0 },   /* + the force lines (nb_force) */
     { OWNTOG_TITLE_7, "vip_no_motion_blur", OWNTOG_VAL_7, gMB, 1, NULL, 0, "No Motion Blur", 0 },
     { OWNTOG_TITLE_8, "vip_no_bloom",       OWNTOG_VAL_8, gNB, 2, NULL, 0, "No Bloom", 0 },

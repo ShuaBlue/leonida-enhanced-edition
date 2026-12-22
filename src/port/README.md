@@ -19,8 +19,9 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The gore rows, No clothing, the World rows, the Water sun fix, Menu Music, No Motion Blur's new code line, the cash
-steps' new parts (exact limits, BuckMe) and the Cash Keypad (2.1) are checked offline only so far. The water shaders have not been seen on 01.003.001.
+The gore rows, No clothing, the World rows, the Water sun fix, Menu Music, the cash steps' new parts (exact limits,
+BuckMe), the Cash Keypad and the new code lines of No Motion Blur and No depth of field (2.1) are checked offline only
+so far. The water shaders have not been seen on 01.003.001.
 
 The settings tab has a row for every option: 48 rows in eight sections,
 132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the
@@ -69,8 +70,8 @@ group to its `LIVE` table when a row starts switching it live.
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
 puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
 
-The comparison covers 133 candidate rows, six pacing rows and two alternate
-vignette rows. Of those, 131 have original bytes in the target file. The
+The comparison covers 136 candidate rows, six pacing rows and two alternate
+vignette rows. Of those, 134 have original bytes in the target file. The
 remaining 10 expect zero-filled padding at the end of the code segment.
 Only a live check can confirm that padding. Some options share addresses,
 so the row count includes repeats. The assembly check compares rebuilt bytes
