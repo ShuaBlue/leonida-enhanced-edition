@@ -98,8 +98,8 @@ ROWS = [
     (30, "vip_freecam", "Freecam",
      "R3 + D-pad Left: a free camera you fly with the sticks. R3 + D-pad Left again to go back.", "camera", 0x3D5, 0),
     (31, "vip_weather_fix", "Weather Fix",
-     "A safety net: puts the story chapter's season back if the game has the wrong one, and clears weather that a "
-     "mission left stuck. For rain, use Rain Fix.", "world", 0x3E8, 0),
+     "Covers weather edge cases that the main game does not: a wrong season, or weather that a mission left stuck. "
+     "For rain, use Rain Fix.", "world", 0x3E8, 0),
     (32, "vip_rain_fix", "Rain Fix",
      "Rain days and showers get their rain clouds back, so rain falls at the strength the game sets.", "world", 0x3E7, 0),
     (49, "vip_water_sun", "Water Sun Fix",
