@@ -16,13 +16,33 @@ static int line_group_state(uint64_t base, const struct pline *l) {
     struct pgroup one = { "", 0, 1, l };
     return group_state(base, &one);
 }
+/* The Ultrawide cave holds the row's aspect in two places, 16:9 while the row is off. Any of the three is ours. */
+#define UW_CAVE  0x8ECA220u
+static const uint32_t UW_ASP[3] = { 0x3FE38E39u, 0x40155555u, 0x40638E39u };   /* 16:9, 21:9 (2.333), 32:9 (3.556) */
+static int uw_cave_state(uint64_t base) {
+    uint8_t cur[76], ours[76], zero[76] = {0};
+    if (phys_rw(base + UW_CAVE, cur, sizeof cur, 0)) return S_FAIL;
+    if (!memcmp(cur, zero, sizeof cur)) return S_ORIG;
+    hexb(gW21[0].new_, ours, sizeof ours);
+    for (int i = 0; i < 3; i++) {
+        memcpy(ours + 0x11, &UW_ASP[i], 4); memcpy(ours + 0x3F, &UW_ASP[i], 4);
+        if (!memcmp(cur, ours, sizeof cur)) return S_DONE;
+    }
+    return S_MIXED;
+}
+static int tail_state(uint64_t base, const struct pline *l) {
+    return l->rva == UW_CAVE ? uw_cave_state(base) : line_group_state(base, l);
+}
 /* The first of the group's text tail caves that another mod wrote to (neither zero nor ours), 0 = none. */
 static uint32_t cave_foreign(uint64_t base, const struct pgroup *g) {
     for (int i = 0; i < g->n; i++)
-        if (in_tail(g->l[i].rva) && line_group_state(base, &g->l[i]) == S_MIXED) return g->l[i].rva;
+        if (in_tail(g->l[i].rva) && tail_state(base, &g->l[i]) == S_MIXED) return g->l[i].rva;
     return 0;
 }
-/* A site whose bytes jump or call into the text tail. Its other bytes are never run, so it can go back live. */
+/* A site whose bytes jump or call into the text tail. Every one can go back while the game runs: a thread still in the
+   cave comes back behind the site, or behind a 5-byte call that was a 5-byte call before (checked by
+   port/check_live.py). A site where that does not hold must not lead into the text tail: its code goes in the own
+   block, which nothing needs to take out. */
 static int site_to_tail(const struct pline *l) {
     uint8_t b[5];
     int32_t rel;
@@ -48,7 +68,7 @@ static void guard_group(int gi) {
     uint32_t lost = 0;
     int sites = 0, failed = 0;
     for (int i = 0; i < g->n && !lost; i++) {
-        int s = in_tail(g->l[i].rva) ? line_group_state(g_base, &g->l[i]) : S_DONE;
+        int s = in_tail(g->l[i].rva) ? tail_state(g_base, &g->l[i]) : S_DONE;
         if (s == S_ORIG || s == S_MIXED) lost = g->l[i].rva;
     }
     if (!lost) return;
@@ -58,14 +78,22 @@ static void guard_group(int gi) {
     for (int i = g->n - 1; i >= 0; i--)
         if (site_to_tail(&g->l[i]) && line_group_state(g_base, &g->l[i]) == S_DONE && lines_write(&g->l[i], 1, 0)) failed = 1;
     game_cont();
+    if (!failed && g->l == gNB && nb_force(0)) lg("No Bloom: its shared lines could not be taken out");
+    int on = g_on[gi];
     if (!failed) g_on[gi] = 0;
     if (g_guard_told >> gi & 1) return;
     g_guard_told |= 1ull << gi;
     lg("%s: another mod wrote over its code at rva %x: %d hook(s) %s", g->name, lost, sites, failed ? "NOT taken out" : "taken out");
-    notify("%s off: another mod (a cheat?) wrote over its code. Restart GTA VI to use it again.", g->name);
+    if (on) notify("%s off: another mod (a cheat?) wrote over its code. Restart GTA VI to use it again.", g->name);
 }
 static void guard_tick(void) {
-    for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++)
-        if (g_on[i] && GROUPS[i].l != gHZ) guard_group(i);   /* 120 Hz hooks a GOT slot: hz_guard */
+    int uw = 0;
+    for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) {
+        const struct pline *l = GROUPS[i].l;
+        if (l == gW21 || l == gW32) uw |= g_on[i];
+        if (g_on[i] && l != gHZ) guard_group(i);              /* 120 Hz hooks a GOT slot: hz_guard */
+    }
+    /* The Ultrawide row's Off leaves the aspect site on its cave, at 16:9. */
+    for (int i = 0; !uw && i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (GROUPS[i].l == gW21) guard_group(i);
 }
 #endif

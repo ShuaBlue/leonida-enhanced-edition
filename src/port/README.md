@@ -33,8 +33,8 @@ reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
 
 Other mods use the same gaps at the end of the code. Before writing, a group whose place holds another mod's code is
 left out, and the player is told which one. While the game runs, [cave_guard.h](../cave_guard.h) looks once a second
-and takes our hooks out when a mod switched on later wrote over the code they jump to. Freecam runs from the own
-memory block, and 120 Hz and the block's loader from a gap the known CheatRunner cheats leave free.
+and takes our hooks out when a mod switched on later wrote over the code they jump to. The tab's own code and Freecam
+run from the own memory block, and 120 Hz and the block's loader from a gap the known CheatRunner cheats leave free.
 
 ## Offline checks
 
@@ -62,7 +62,8 @@ python3 -B src/port/check_live.py /path/to/01.003.001/eboot.elf
 ```
 
 `check_live.py` decodes every code line a LEONIDA row switches while the game runs (with objdump) and checks that
-no thread stopped at an instruction boundary can be left inside a changed instruction, in either direction. Add a
+no thread stopped at an instruction boundary can be left inside a changed instruction, in either direction. It checks
+the hooks cave_guard.h takes out the same way. Add a
 group to its `LIVE` table when a row starts switching it live.
 
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`

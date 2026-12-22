@@ -9,6 +9,8 @@ when both hold:
      same instruction boundaries (an immediate, a displacement, a rel32, a jcc into another jcc);
   off (ours -> game bytes): every boundary inside our bytes that a thread can reach (by falling through, none after
      an unconditional jmp or ret, or by a branch in our bytes) is also a boundary of the game's bytes.
+The same holds for the sites cave_guard.h takes out when another mod writes over the text tail: every line of any
+group that jumps or calls into it.
 Lines whose original bytes are all zero are caves: written before anything jumps there, never put back live. Every
 branch out of a cave into a site must land on an instruction start of both the game's bytes and ours (a thread still
 in a cave when its site goes back returns into the game's bytes).
@@ -31,6 +33,25 @@ LIVE = {
     "gGY": None, "gRPV": None, "gAR": None, "gSS": None, "gFC": None, "gSN": None, "gCFS": None, "gW21": None,
     "gV": [0, 1, 5], "gGD": None, "gEXD": None, "gDM": None, "gNC": None, "gWR": None, "gMM": None, "gMR": None,
 }
+
+TAIL = (0x8EC92CC, 0x8ECC000)      # cave_guard.h TEXT_TAIL_LO / HI
+
+
+def to_tail(rva, new):
+    """cave_guard.h site_to_tail"""
+    return (len(new) >= 5 and new[0] in (0xE8, 0xE9) and not TAIL[0] <= rva < TAIL[1]
+            and TAIL[0] <= rva + 5 + struct.unpack_from("<i", new, 1)[0] < TAIL[1])
+
+
+def groups(header):
+    """LIVE plus the guard's sites (the caves of such a group come along for the check of their way back)."""
+    out = {g: (i, True) for g, i in LIVE.items()}
+    for m in re.finditer(r"struct pline (\w+)\[\] = \{(.*?)\n\};", header, re.S):
+        rows = ROW.findall(m[2])
+        sites = [i for i, r in enumerate(rows) if to_tail(int(r[0], 16), bytes.fromhex(r[3]))]
+        if m[1] not in LIVE and sites:
+            out[m[1]] = (sites + [i for i, r in enumerate(rows) if set(r[2]) == {"0"}], False)
+    return out
 
 
 def segments(elf):
@@ -98,7 +119,7 @@ def check(elf_path, header_path):
     header = Path(header_path).read_text(encoding="utf-8")
     bad, sites, caves = [], [], []
     with TemporaryDirectory() as tmp:
-        for group, indexes in LIVE.items():
+        for group, (indexes, on_live) in groups(header).items():
             if f"struct pline {group}[] = {{" not in header:
                 raise SystemExit(f"live: no group {group} in {header_path}")
             body = header.split(f"struct pline {group}[] = {{", 1)[1].split("};", 1)[0]
@@ -127,7 +148,7 @@ def check(elf_path, header_path):
                 gb, ob = boundaries(g, start, end), boundaries(o, start, end)
                 sites.append((start, end, gb & ob))
                 inner = gb - {0, end - start}
-                if inner and gb != ob:
+                if on_live and inner and gb != ob:
                     bad.append(f"{group}[{i}] {rva:#x}: on: the line covers {len(inner) + 1} game instructions and "
                                f"changes their boundaries {sorted(gb)} -> {sorted(ob)}")
                 reach, live = set(), True

@@ -2,10 +2,12 @@
 # Text 0x8EC92CC..0x8ECC000, BSS 0xE6E1DA8..0xE6E4000, own 0xE800000..0xE840000.
 # The read-only segment ends 16 bytes before the next page and has no reservations.
 # Reservations include pending features. External mods' 01.002.001 ranges do not establish compatibility.
-# CheatRunner's 01.003.001 cheats (TeeKay87/HEN-Cheats-Collection, PPSA01547_01.003.001_41f5ceab.json) write 0x8EC92E0..
-# 0x8EC937C, 0x8EC9380..0x8EC9FE7, 0x8ECA800..0x8ECA950, 0x8ECB000..0x8ECB787 and 0x8ECBE40..0x8ECBEED and use the
-# flag bytes 0xE6E2020..0xE6E2102. They leave 0x8ECA400..0x8ECA5B8 free: 120 Hz and the loader, which cannot wait for
-# the own block, are there. New code goes in the own block.
+# CheatRunner's 01.003.001 cheats (TeeKay87/HEN-Cheats-Collection, PPSA01547_01.003.001_41f5ceab.json, read 2026-12-22)
+# write First person 0x8EC92E0..0x8EC937C, No clothing 0x8EC9380..0x8EC93FE, 0x8EC9580..0x8EC96FA, 0x8EC9800..0x8EC9B7D,
+# Weather fix 0x8EC9400..0x8EC9444, Mandy 0x8EC9700..0x8EC97E9, 0x8EC9B80..0x8EC9FE7, Master Code 0x8ECA800..0x8ECA826,
+# 0x8ECA840..0x8ECA8C5, 0x8ECA900..0x8ECA950, 0x8ECB000..0x8ECB787, money 0x8ECBE40..0x8ECBE62, 0x8ECBE80..0x8ECBEA2,
+# 0x8ECBEC0..0x8ECBEED, and use the flag bytes 0xE6E2020..0xE6E2102. They leave 0x8ECA400..0x8ECA5B8 free: 120 Hz and
+# the loader, which cannot wait for the own block, are there. New code goes in the own block.
 #
 # zone | start     | end (excl.) | owner                  | excl     | note
 text   | 0x8EC92E0 | 0x8EC9380   | First person           |          | camera switch

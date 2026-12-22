@@ -643,63 +643,8 @@ static const struct vtog TOG[] = {
 };
 #define NTOG (int)(sizeof TOG / sizeof TOG[0])
 static int g_tog_last[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
-static int lines_state(const struct pline *l, int n) { struct pgroup g = { "", 0, n, l }; return group_state(g_base, &g); }
-static int lines_write(const struct pline *l, int n, int on) {
-    static uint8_t b[2048], c[2048];             /* as apply_group: gyro code lines are 512 B (256 corrupted them) */
-    for (int k = 0; k < n; k++) if (l[k].n > (int)sizeof b) return -1;   /* nothing written if a line can't fit */
-    for (int k = 0; k < n; k++) {
-        int i = on ? k : n - 1 - k;              /* on: caves/data first, jump last; off: jump back first */
-        hexb(on ? l[i].new_ : l[i].orig, b, sizeof b);
-        if (phys_rw(g_base + l[i].rva, b, l[i].n, 1) || phys_rw(g_base + l[i].rva, c, l[i].n, 0) || memcmp(b, c, l[i].n)) return -1;
-    }
-    return 0;
-}
-/* Live code switches (the LEONIDA rows). A line whose original bytes are all zero is a cave (the eboot's tail padding or the own block),
-   any other line a site in the game's code. On: the caves first (nothing jumps there yet), then the sites. Off: the
-   sites go back to the game's bytes and the caves stay (a thread may still be in one; once the sites are back nothing
-   enters it, and the next game starts without it). The sites are written with the game's threads stopped, as
-   own_site_write does. Only for groups whose every site is one whole game instruction (or its immediate, or the
-   rel32 of a call), so no stopped thread can be left inside a changed instruction; a nop after a jump to a cave is
-   never run, the cave returns past it. src/port/check_live.py checks every line the LEONIDA rows switch this way. */
-static int game_stop(void) {                       /* the game's threads stopped for a code write; 0 = stopped */
-    if (own_gone(g_pid) || kill(g_pid, SIGSTOP)) return -1;
-    usleep(10000);                                 /* a moment for every thread to reach the stop */
-    if (own_gone(g_pid)) { kill(g_pid, SIGCONT); return -1; }   /* closed meanwhile: no write through its page tables */
-    return 0;
-}
-static void game_cont(void) { kill(g_pid, SIGCONT); }   /* after every stop, also when the game is gone */
-static int line_is_cave(const struct pline *l) { for (const char *h = l->orig; *h; h++) if (*h != '0') return 0; return 1; }
-static int live_state(const struct pline *l, int n) {   /* 1 on, 0 off (its caves may stay), -1 neither */
-    int sites = 0, on = 0, off = 0, caves = 1;
-    for (int i = 0; i < n; i++) {
-        int s = lines_state(&l[i], 1);
-        if (s != S_DONE && s != S_ORIG) return -1;
-        if (line_is_cave(&l[i])) { caves &= s == S_DONE; continue; }
-        sites++; on += s == S_DONE; off += s == S_ORIG;
-    }
-    return on == sites && caves ? 1 : off == sites ? 0 : -1;
-}
-static int live_write(const struct pline *l, int n, int on) {
-    int done[16], nd = 0, r = 0;
-    if (n > 16) return -1;
-    for (int i = 0; i < n; i++) {                  /* a line neither ours nor the game's (an older build's bytes): nothing */
-        int s = lines_state(&l[i], 1);
-        if (s != S_DONE && s != S_ORIG) return -1;
-    }
-    for (int i = 0; on && i < n; i++)
-        if (line_is_cave(&l[i]) && lines_state(&l[i], 1) == S_ORIG && lines_write(&l[i], 1, 1)) return -1;
-    if (game_stop()) return -1;
-    for (int k = 0; k < n && !r; k++) {
-        int i = on ? k : n - 1 - k;
-        if (line_is_cave(&l[i]) || lines_state(&l[i], 1) == (on ? S_DONE : S_ORIG)) continue;
-        if (own_gone(g_pid) || lines_write(&l[i], 1, on)) r = -1;
-        else done[nd++] = i;
-    }
-    while (r && nd && !own_gone(g_pid)) lines_write(&l[done[--nd]], 1, !on);   /* failed: the sites done so far go back */
-    game_cont();
-    return r;
-}
 static int cfg_index(const char *name) { for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, name)) return i; return -1; }
+#include "live_code.h"
 #include "cave_guard.h"
 static int nocase_n(const char *a, const char *b, size_t n) {   /* no strncasecmp import on the PS5 */
     for (size_t i = 0; i < n; i++) { char x = a[i], y = b[i]; if (x >= 'A' && x <= 'Z') x |= 0x20; if (y >= 'A' && y <= 'Z') y |= 0x20; if (x != y || !x) return 0; }
@@ -728,17 +673,6 @@ static int file_set(const char *path, const char *name, int v) {
     return 0;
 }
 static int cfg_set(const char *name, int v) { return file_set(CFG, name, v); }
-/* No Bloom and No lens flare share the force lines gL[2] and gL[3] (0x97323F: the slot strength read from 1.0;
-   0x973250: the branch to the modifier apply path always taken). They stay in while either of the two is on and go
-   back only when both are off. */
-#define NB_FORCE (&gL[2])
-static int nb_force(int want) {
-    int fst = live_state(NB_FORCE, 2);
-    if (fst < 0) return -1;                        /* not ours nor the game's (an older build's 23-byte line): left alone */
-    if (want) return fst == 1 ? 0 : live_write(NB_FORCE, 2, 1);
-    int keep = live_state(gL, 2) == 1 || live_state(gNB, 2) == 1;   /* the other patch still on */
-    return keep || fst == 0 ? 0 : live_write(NB_FORCE, 2, 0);
-}
 static void tog_tick(void) {
     for (int i = 0; i < NTOG; i++) {
         const struct vtog *t = &TOG[i];
@@ -798,10 +732,8 @@ static void tog_tick(void) {
    the shared projection hook 0x173A35C is pointed at the UW cave or back at the FOV cave (rel32 only). Only the first
    switch-on of a session installs the cave (not running yet) and the 8-byte site 0x97C05C (one instruction -> jmp).
    Off = 16:9 (neutral). Everything after the cave is written with the game stopped. */
-#define UW_CAVE  0x8ECA220u
 #define FOV_HOOK 0x8ECA2C1u
 #define UW_SITE  0x173A35Cu
-static const uint32_t UW_ASP[3] = { 0x3FE38E39u, 0x40155555u, 0x40638E39u };   /* 16:9, 21:9 (2.333), 32:9 (3.556) */
 static int g_uw_last = -1;
 static int32_t rel5(uint32_t site, uint32_t to) { return (int32_t)(to - (site + 5)); }
 static void uw_tick(void) {
@@ -815,6 +747,12 @@ static void uw_tick(void) {
     if (phys_rw(g_base + OWNTOG_VAL_5, &v, 4, 0)) return;
     if (v > 2) { v = 2; phys_rw(g_base + OWNTOG_VAL_5, &v, 4, 1); }
     if ((int)v == g_uw_last) return;
+    if (uw_cave_state(g_base) == S_MIXED) {            /* cave_guard.h took our hooks out: nothing of ours goes in there */
+        v = 0; g_uw_last = phys_rw(g_base + OWNTOG_VAL_5, &v, 4, 1) ? -1 : 0;
+        lg("Ultrawide row: another mod's code is in its place");
+        notify("Ultrawide: not available, another mod's code is in its place. Restart GTA VI without it to use Ultrawide.");
+        return;
+    }
     g_uw_last = (int)v;
     if ((int)v == cur) return;
     int r = 0; uint32_t a = UW_ASP[v];
@@ -1039,7 +977,7 @@ static void hz_install(pid_t pid, uint64_t base) {
     if (st != S_ORIG && st != S_DONE) {
         lg("120 Hz: cave area not free (state %d)", st);
         if (st == S_MIXED) taken_note("120 Hz");
-        g_hz_off = "another mod's code is in its place";
+        g_hz_off = st == S_MIXED ? "another mod's code is in its place" : "its place could not be read";
         return;
     }
     if ((st == S_ORIG && lines_write(gHZ, 1, 1)) || phys_rw(base + HZ_S, v, 24, 1) || phys_rw(base + HZ_S + 24, z, sizeof z, 1)) { lg("120 Hz: cave/bss write failed"); return; }
@@ -2601,6 +2539,7 @@ static void lv_tick(void) {
 #define RI_HAL_B    0xAEE73D8u
 #define RI_TM_VT    0xA341A98u                 /* texture manager vtable (RVA) */
 #define RI_TEX_VT   0xA341D40u                 /* UI texture vtable (RVA; VA 0xA741D40) */
+static int g_ic_wait, g_ic_retries;           /* site back, waiting for the radio wheel; re-hooks of this step */
 static int g_ic;                              /* 0 not yet, 1 waiting for the image, 3 waiting for its texture, 2 ready, -1 off */
 static int64_t g_ic_t;
 static uint64_t g_ic_tex, g_ic_img;
@@ -2613,17 +2552,28 @@ static void ic_site_back(void) {             /* text lookup site back to the nam
     uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
     if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && site[0] == 0xe9 && !memcmp(site + 1, &rel, 4)) phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
 }
+static int ic_cave_ours(void) {
+    uint8_t cave[RI_ICONHOOK_LEN], cur[RI_ICONHOOK_LEN];
+    hexb(RI_ICONHOOK_HEX, cave, RI_ICONHOOK_LEN);
+    return !phys_rw(g_base + RI_ICONHOOK, cur, sizeof cur, 0) && !memcmp(cur, cave, sizeof cave);
+}
 static int ic_site_hook(void) {
+    if (!ic_cave_ours()) { lg("Radio icon: another mod wrote over its hook: The Vault icon stays"); return -1; }
     uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
     uint8_t hj[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 }; memcpy(hj + 1, &rel, 4);
     if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
     return phys_rw(g_base + CAP_SITE, hj, 8, 1);
 }
+/* The icon hook is in the text tail, and every text lookup runs it while it has the site: once a second, as guard_tick. */
+static void ic_guard(void) {
+    if ((g_ic != 1 && g_ic != 3) || g_ic_wait || ic_cave_ours()) return;
+    ic_site_back(); g_ic = -1;
+    lg("Radio icon: another mod wrote over its hook: taken out, The Vault icon stays");
+}
 /* No text lookup within 10 s of a request (#276: seen after a game restart, the hook then gave up for the whole game).
    The site goes back to the names jump and the request block stays as it is; while the radio wheel is open (it asks for
    text) the site is hooked again, at most 3 times per step. A request a game thread has taken (req = step + 1) is waited
    for, never written again. Anything else: The Vault icon, as before. */
-static int g_ic_wait, g_ic_retries;           /* site back, waiting for the radio wheel; re-hooks of this step */
 static void ic_lookup_wait(uint32_t step) {    /* step = the request: 1 image, 3 texture */
     int64_t now = now_ms(); uint32_t req = 0; const char *what = step == 1 ? "image" : "texture";
     if (!g_ic_wait && now - g_ic_t <= 10000) return;
@@ -3812,6 +3762,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         if (g_own_gone) break;                         /* the set-up saw the game close: no tick may walk its page tables */
         guard_tick();
         hz_guard();
+        ic_guard();
         rain_tick();   /* data only, checks the filtered Rain fix setting */
         wf_tick();     /* also checks the filtered Weather fix setting */
         hz_tick();
@@ -4243,7 +4194,7 @@ int main(void) {
         }
         if (proc_cr3(pid) != g_cr3 || eboot_base(pid) != base) { pid = -1; continue; }
         g_late = gta_age_ms() >= GTA_STARTED_MS;
-        g_hz_off = hz_wanted() ? NULL : "120 Hz is off in settings.txt"; g_late_note[0] = 0; g_40_wait = 0;
+        g_hz_off = hz_wanted() ? NULL : "120 Hz is off in settings.txt"; g_late_note[0] = g_taken[0] = 0; g_40_wait = 0;
         if (hz_wanted() && !kill(pid, SIGSTOP)) {   /* early, before the game opens the screen / sets up memory */
             hz_install(pid, base);
             kill(pid, SIGCONT);
