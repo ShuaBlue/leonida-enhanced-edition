@@ -63,7 +63,7 @@ static void check_shared(void) {
     reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1) +
                 check_rows(gCAL, COUNT(gCAL), 1);
     total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR) + COUNT(gCAL);
-    assert(total == 183 && reserved == 151);
+    assert(total == 186 && reserved == 154);
     printf("Shared settings, filter, dismemberment, World rows and cash screens: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }
