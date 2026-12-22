@@ -90,7 +90,7 @@ static void check_port(void) {
         groups++;
         rows += g->n;
     }
-    assert(groups == 27 && rows == 134);
+    assert(groups == 27 && rows == 133);
     assert(active + ported(gCFS) + ported(gDM) + ported(gWR) + ported(gCAL) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);

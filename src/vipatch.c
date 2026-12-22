@@ -635,7 +635,7 @@ static const struct vtog TOG[] = {
     { OWNTOG_TITLE_1, "vip_no_dark_edges", OWNTOG_VAL_1, gD, 5, NULL, 0, "No Dark Edges", 0 },
     { OWNTOG_TITLE_2, "vip_no_dof",        OWNTOG_VAL_2, g4, 1, NULL, 0, "No depth of field", 0 },
     { OWNTOG_TITLE_3, "vip_no_lens_flare", OWNTOG_VAL_3, gL, 2, NULL, 0, "No lens flare", 0 },   /* + the force lines (nb_force) */
-    { OWNTOG_TITLE_7, "vip_no_motion_blur", OWNTOG_VAL_7, gMB, 2, NULL, 0, "No Motion Blur", 0 },
+    { OWNTOG_TITLE_7, "vip_no_motion_blur", OWNTOG_VAL_7, gMB, 1, NULL, 0, "No Motion Blur", 0 },
     { OWNTOG_TITLE_8, "vip_no_bloom",       OWNTOG_VAL_8, gNB, 2, NULL, 0, "No Bloom", 0 },
     { OWNTOG_TITLE_17, "vip_no_cam_shake",  OWNTOG_VAL_17, gCS, 3, NULL, 0, "No Camera Shake", 0 },
     { OWNTOG_TITLE_11, "vip_gyro",         OWNTOG_VAL_11, gGY + 1, 5, NULL, 0, "Gyro aim", 0 },   /* code + site only (constants: gy_tick) */
@@ -905,26 +905,6 @@ static void store_tick(void) {                           /* once a second while 
     if (mt != g_store_mtime) store_text_write();        /* edited (or removed: the default comes back) */
     uint32_t c;
     if (!phys_rw(g_base + ST_COUNT, &c, 4, 0) && c != g_store_count) { g_store_count = c; lg("Offline Store notice: shown (%u)", c); }
-}
-/* No Motion Blur: gMB only stops the settings loader, which ran at boot, so the two strength floats it wrote
-   (3rd person, first person) are zeroed here while the patch is on and given back when it goes off. */
-#define MB_STR 0xC546A78u
-static float g_mb_save[2]; static int g_mb_saved, g_mb_on = -1;
-static void mb_tick(void) {
-    float f[2], z[2] = { 0.0f, 0.0f };
-    int st = lines_state(gMB, 2);
-    if (st != S_DONE && st != S_ORIG) return;
-    int on = st == S_DONE;
-    if (phys_rw(g_base + MB_STR, f, 8, 0)) return;
-    if (on && (f[0] != 0.0f || f[1] != 0.0f)) {
-        if (!g_mb_saved) { memcpy(g_mb_save, f, 8); g_mb_saved = 1; }
-        phys_rw(g_base + MB_STR, z, 8, 1);
-    } else if (!on && g_mb_on == 1 && f[0] == 0.0f && f[1] == 0.0f) {
-        float d[2] = { 0.2f, 0.2f };                         /* visualsettings default when nothing was saved */
-        phys_rw(g_base + MB_STR, g_mb_saved ? g_mb_save : d, 8, 1);
-        g_mb_saved = 0;
-    }
-    g_mb_on = on;
 }
 /* 120 Hz output without PS Patch System: the same method as PS Patch System (illusionyy, Apache-2.0,
    host/shellcode/user_videoout_120hz.cpp): sceVideoOutOpen is hooked, then IsOutputSupported / ConfigureOutput(handle, 15).
@@ -3723,7 +3703,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     const int steering = cfg_index("Smooth steering");
     int steering_seen = 0;
-    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
+    g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
@@ -3753,7 +3733,6 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         rain_tick();   /* data only, checks the filtered Rain fix setting */
         wf_tick();     /* also checks the filtered Weather fix setting */
         hz_tick();
-        if (ported(gMB)) mb_tick();
         if (ported(gFC)) fc_tick();
         if (g_own && !steering_seen && steering >= 0 && g_on[steering]) {
             uint32_t frames = 0;
