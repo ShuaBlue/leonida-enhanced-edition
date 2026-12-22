@@ -22,11 +22,11 @@ BASE = 0x400000
 PAGE = 0xF2C8EDFE                 # the LEONIDA tab's page word in every title record
 ACCESSOR = 0xE806070              # vtable the game asks a row's metadata through (1.2.0 record)
 LABELS = 0xE806400                # label area start (the lookup cave reads the list here)
-TITLES = 0xE804F00                # new title records: in the 1.2.0 zone's free head (0xE804EC0..0xE8056D0)
+TITLES = 0xE80A000                # new title records, 80 bytes each, after the labels and row objects
 ROW_LIST = 0xE805C00              # new row list: in the free gap 0xE805BD0..0xE806040
 VALUES = 0xE6E3D00                # u32 row values, slot n at VALUES + 4 n (slots 4, 21 and 22 are the inert rows')
 ROW_CAVE = 0x8ECB954              # row-add cave: `lea rbx, [rip + d]` at +6, d at +9
-TAB_END = 0xE80A000               # end of the tab's own-block reservation (caves.map, TAB_HI in vipatch.c)
+TAB_END = 0xE80B000               # end of the tab's own-block reservation (caves.map, TAB_HI in vipatch.c)
 OLD_LIST = 0xE6E32C0              # the 1.2.0 row list in the BSS tail, replaced by ROW_LIST
 OLD_LABELS = (0xE806400, 0xE806800, 0xE806C00, 0xE807000, 0xE807400, 0xE807800)
 CHUNK = 1024                      # patches.h line size for the label area
@@ -301,9 +301,9 @@ def extend(data):
         data[at] = row_object(at, value, rec_at, maxv != 0, game_vt, joaat(key + "_row"))
         pointers.append(BASE + at)
     end = obj_at + 104 * len(objects)
-    if TITLES + 80 * len(ROWS) > 0xE8056D0 or ROW_LIST + 8 * (len(pointers) + 1) > 0xE806040 or end > TAB_END:
+    if TITLES + 80 * len(ROWS) > TAB_END or ROW_LIST + 8 * (len(pointers) + 1) > 0xE806040 or end > TITLES:
         raise ValueError(f"tab data does not fit (titles to {TITLES + 80 * len(ROWS):#x}, list to "
-                         f"{ROW_LIST + 8 * (len(pointers) + 1):#x}, objects to {end:#x}, reserved to {TAB_END:#x})")
+                         f"{ROW_LIST + 8 * (len(pointers) + 1):#x}, objects to {end:#x}, limits {TAB_END:#x}, 0xe806040, {TITLES:#x})")
 
     for a in OLD_LABELS + (OLD_LIST,):
         del data[a]

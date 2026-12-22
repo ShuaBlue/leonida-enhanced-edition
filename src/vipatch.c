@@ -312,7 +312,7 @@ enum { S_ORIG, S_DONE, S_MIXED, S_FAIL };
 /* The LEONIDA tab's tables: read-only part (row records, strings, lists) in Leonida's own block,
    and its menu objects in the BSS tail. */
 #define TAB_LO      0xE804EC0u
-#define TAB_HI      0xE80A000u   /* caves:ignore: exclusive upper bound (src/port/tabrows.py TAB_END) */
+#define TAB_HI      0xE80B000u   /* caves:ignore: exclusive upper bound (src/port/tabrows.py TAB_END) */
 #define BSS_TAIL_LO 0xE6E1DA8u   /* caves:ignore: bounds of the bss tail, compared against only */
 #define BSS_TAIL_HI 0xE6E4000u   /* caves:ignore */
 /* A tab line in the bss tail is one of the menu objects (104 B: list links, the game's item vtable, two pointers into

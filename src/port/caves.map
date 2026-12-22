@@ -58,7 +58,7 @@ own    | 0xE803700 | 0xE803840   | Smooth steering        |          |
 own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state
 own    | 0xE803900 | 0xE803A00   | ATM cash steps         |          | pad
 own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | state
-own    | 0xE804EC0 | 0xE80A000   | Unlock hidden settings |          | tab records, row list, labels, strings, 2.0.0 row objects
+own    | 0xE804EC0 | 0xE80B000   | Unlock hidden settings |          | tab records, row list, labels, strings, 2.0.0 row objects
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel labels
 own    | 0xE812000 | 0xE812080   | Dismemberment          |          | cut chance, value at +0x40
 own    | 0xE812100 | 0xE813000   | No clothing            |          | undress/link.ld .text
