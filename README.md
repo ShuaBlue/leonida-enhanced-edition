@@ -5,7 +5,7 @@ rain fixes, a radio station with your own music, camera and picture options, and
 settings. Focused on fixes and quality of life.
 
 **For GTA VI version 01.003.001 only.** Tested on `PPSA38500`. A user confirmed that `PPSA01547` works too;
-`PPSA29660` is not tested. Both are accepted only when their game code is identical. It checks the game first: on any
+`PPSA29660` is not tested. Leonida checks the game first: on any
 other version, or when another mod changed the code it checks, it changes nothing and says so in a notification. On
 01.002.001 (`PPSA38500`), stay on [1.2.0](https://github.com/lowbit/leonida-enhanced-edition/releases/tag/v1.2.0)
 (Payload Manager source: `https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`),
@@ -38,8 +38,8 @@ Updating while GTA VI runs: restart the game, or parts of the old version stay i
 ## Settings
 
 - Set everything in the game: **Settings > LEONIDA**. Every option has a row. Rows that work live switch at once; the
-  others say that they apply at the next game start. Your choices are saved in `/data/leonida-ee/settings.txt`, so
-  there is no need to edit it. One exception: with Unlock Hidden Settings off the tab is gone from the next start, and
+  others say that they apply at the next game start. Your choices are saved in `/data/leonida-ee/`, so
+  there is no need to edit any file. One exception: with Unlock Hidden Settings off the tab is gone from the next start, and
   `Unlock hidden settings=1` in settings.txt (or Custom radio on) brings it back.
 - Weather and Time of Day are not saved: they start at 0 in every game.
 - Custom radio music: `/data/leonida-ee/radio/` (MP3, FLAC, OGG, WAV). Subfolders are playlists, each with an optional
@@ -85,7 +85,7 @@ Updating while GTA VI runs: restart the game, or parts of the old version stay i
 | Cash Steps (was ATM cash steps) | off | Fixed amount steps with D-pad Left / Right, L1 / R1 and L2 / R2: $1, $100 and $1,000 at an ATM, $100, $1,000 and $10,000 in BuckMe. | Yes (ATM), BuckMe [OPEN] |
 | Cash Keypad | off | Needs Cash Steps. Triangle at an ATM opens the number pad: type the amount you want. An amount the ATM does not allow changes nothing. | Yes |
 | Custom radio | off | A Custom station with your own music, at a steady level. In the radio wheel: R2 / L2 skip, L3 next playlist. | Yes |
-| Menu Music | 0 | Sound in the pause menu and on the map: 0 = the game's menu music, 1 = off, 2 = your radio plays on. | Yes |
+| Menu Music | 0 | Sound in the pause menu and on the map: 0 = the game's menu music, 1 = off, 2 = your radio plays on (silent if it was off). | Yes |
 
 Limits of Menu Music on 2 (radio):
 
