@@ -9,11 +9,15 @@
 ; (radio +0xF90) cannot be used: it is 0 in the menu.
 ; MENU: 1 if the game's last timer 3 test saw a pause menu or the map open.
 ; KEEP: the player's own station sounds, 3 pointers. Only compared, never read through: a stale one is harmless.
+; SWEEP: set to HOLD when a sound leaves KEEP (the player's emitter changed), counted down once per audio update. A sound
+; that was kept running is not on its first paused update any more, so the game would never pause it: while SWEEP runs,
+; every paused sound gets its Pause again, which does nothing to a sound that has had it.
 ; All are only written here (vipatch.c mm_set zeroes them before the hooks go in).
 BITS 64
 %define CAVE  0xE824000
 %define HEARD 0xE824200
 %define MENU  0xE824201
+%define SWEEP 0xE824202
 %define KEEP  0xE824208
 %define HOLD  8
 ORG CAVE
@@ -29,22 +33,29 @@ ORG CAVE
     jle .silent                   ; 0 or negative
     cmp dword R(0xD66BBB8), 0
     jg .silent
+    lea r9, R(KEEP)
     lea r8, [rax + 0x340]         ; left and right together
     call .sound
-    mov R(KEEP), rax
     add r8, 0x30                  ; +0x370, +0x378: left and right of an emitter that plays without a place in the world
     call .sound
-    mov R(KEEP + 8), rax
     add r8, 8
     call .sound
-    mov R(KEEP + 16), rax
     mov byte R(HEARD), HOLD
 .silent:
     jmp 0x65B8587
-.sound:                           ; the sound of the handle {u32 id, u16 slot} at r8
+.sound:                           ; the sound of the handle {u32 id, u16 slot} at r8 goes to the KEEP slot r9, r9 to the next
     mov edi, [r8]
     movzx esi, word [r8 + 4]
-    jmp 0x11C9340
+    call 0x11C9340
+    xchg [r9], rax
+    cmp [r9], rax
+    je .same
+    test rax, rax
+    jz .same
+    mov byte R(SWEEP), HOLD
+.same:
+    add r9, 8
+    ret
 
 ; Timer 3 test 0x1899620, at 0x18998BF (7 B, cmp byte [0xE6B5E20], 0): only noted here, its answer stays the game's.
 ; bl bit 0: a pause menu is open, r11b: the map is. eax is free (al is loaded next), ecx is not.
@@ -60,6 +71,10 @@ ORG CAVE
 ; menu can set is set. The game calls functions right before this, so the volatile registers are free and the stack is
 ; aligned. 0xE3A8A0 (a pause menu is open) is called by this function itself further down; the map comes from MENU.
     times 0xC0 - ($ - $$) int3
+    cmp byte R(SWEEP), 0
+    je .swept
+    lock dec byte R(SWEEP)        ; the radio update may set it at the same moment
+.swept:
     cmp byte R(HEARD), 0
     je .paused
     dec byte R(HEARD)
@@ -79,7 +94,7 @@ ORG CAVE
 ; r11, timer n at rdi + n * 0x20 + 8, rcx = n * 0x20. A paused sound is not updated, and on the first paused update the
 ; game calls its Pause, which stops its mixer source. The player's own sounds go with timer 2, their station's clock.
 ; eax and the flags are free (both are set next), r14 is where the game sets it on its way to that call.
-    times 0x100 - ($ - $$) int3
+    times 0x110 - ($ - $$) int3
     movzx eax, byte [rdi + rcx + 0x20]
     test al, al
     jz .back
@@ -88,7 +103,11 @@ ORG CAVE
     cmp r11, R(KEEP + 8)
     je .own
     cmp r11, R(KEEP + 16)
-    jne .back
+    je .own
+    cmp byte R(SWEEP), 0
+    jne .stop
+.back:
+    jmp 0x6CE169
 .own:
     cmp byte R(HEARD), 0
     je .stop
@@ -97,8 +116,7 @@ ORG CAVE
     cmp byte [rdi + 2 * 0x20 + 0x20], 0
     jne .stop
     xor eax, eax
-.back:
     jmp 0x6CE169
-.stop:                            ; the radio stopped with the menu open: this may not be the first paused update, and a
-    lea r14, [rdi + rcx + 8]      ; second Pause does nothing
+.stop:                            ; the radio stopped or moved on with the menu open: this may not be the first paused
+    lea r14, [rdi + rcx + 8]      ; update, and a second Pause does nothing
     jmp 0x6D0E09
