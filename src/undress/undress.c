@@ -8,7 +8,7 @@
  * only then, the payload keeps it on disk (vipatch.c nc_tick), and nothing comes off before it is stored. Whether someone is
  * undressed is a stored flag as well: our press sets it, and it goes when the game puts an outfit on.
  * The second way back is the game's own: it keeps every character's outfits as named requests, and saves write those, not what
- * the ped has on. We never touch them, so a save has the clothes, and wear_slot() puts the current one on.
+ * the ped has on. We never write them; add_own() dresses the ped from the current one.
  * Undressed is only ever the ped our press undressed: a new one (a load, a respawn) is dressed again, and so is everybody
  * before the row goes off (closing).
  * Hooks (stub.asm): the pad manager (pad), the lock call of native PLAYER_PED_ID (tick: script thread, script lock held),
@@ -33,13 +33,14 @@ GAME u32 item_add(const struct item *, u32 handle, u32 no_body, u32 body_only);
 GAME u32 item_remove(u32 hash, u32 handle);
 GAME u32 commit(u32 handle, u32 now, struct call ready, struct call failed);
 GAME u32 slot_has(u32 body, u32 slot, u32 tag);
-GAME void wear_slot(u32 character, u32 slot, u32 strip, u32);    /* one of the character's own outfits goes on their ped */
+GAME u8 *item_of(void *items, u32 hash);                         /* +0x18 category; 0 = not a single item (a group) */
 GAME void dress(void *), dress_copy(void *, const void *), drop_request(void *), handle_copy(void *, const void *), nothing(void *);
 GAME u8 *PLAYER;                                                 /* the player's ped */
 GAME u8 *PEDS;                                                   /* ped pool: +0 first, +8 size of one, +0x20 u32 per ped */
 GAME u8 OUTFIT_LOCK[], REQS[];
 GAME u32 REQ_COUNT, UI_FLAGS;
-GAME u8 *RECORDS; GAME u16 RECORD_COUNT;                         /* 0x948 per character: +0 id, +0x20 slot of the current outfit */
+GAME void *ITEMS;
+GAME u8 *RECORDS; GAME u16 RECORD_COUNT;                         /* 0x948 per character: +0 id, +0x10 slots, +0x18 u16 count, +0x20 current */
 GAME u8 *CATEGORIES; GAME u16 CATEGORY_COUNT;                    /* 0x28 each: +0 hash, +0x20 not 0 = part of the body */
 
 enum { L2 = 1, R3 = 0x400, UP = 0x1000, UP_BIT = 12 };           /* pad +0x30 */
@@ -52,6 +53,7 @@ enum { PIECES = 40, WORN_MAX = 32, TRIES = 3 };
 enum { NOT_NOW = 0, READY = 1, TOO_MANY = 2 };                    /* what a press would do now */
 enum { STORING = 1, TAKING_OFF = 2, PUTTING_ON = 3 };             /* what an accepted press is at */
 #define NO_REQUEST 0xFFFFu
+#define SLOT_DEFAULT 0x9D26590Du                                 /* what the game takes when the current slot is empty */
 #define TAG_LEFT_OUT 0x16962B54u                                 /* slots the game itself leaves out of a capture */
 
 struct who {
@@ -91,11 +93,12 @@ struct state {                                                   /* zero in a ne
     struct { u32 category, item, body; } items[WORN_MAX];        /* +80 what the last look found */
     struct who who[2];                                           /* +200 Jason, +408 Lucia */
     u32 garments, listed_on, lost;                               /* +610 +614 last look, +618 the load of `flight` failed */
+    volatile u32 hold;                                           /* +61C bit n: undressed in a ped of this game that still exists */
 };
 _Static_assert(__builtin_offsetof(struct who, list) == 0x28 && sizeof(struct who) == 0x208 &&
                __builtin_offsetof(struct state, loaded) == 0x40 && __builtin_offsetof(struct state, doing) == 0x68 &&
                __builtin_offsetof(struct state, items) == 0x80 && __builtin_offsetof(struct state, who) == 0x200 &&
-               sizeof(struct state) == 0x61C, "vipatch.c struct ncst and the console tests read these");
+               sizeof(struct state) == 0x620, "vipatch.c struct ncst and the console tests read these");
 GAME struct state S;
 
 /* ---- pad manager update, once per frame after the pads were read and before the game makes button events of them.
@@ -134,6 +137,10 @@ static u32 captured(u8 *ped, u32 what) {                         /* a new reques
     if (r && (capture(ped, h, what) & 0xFF)) return h;
     if (r) request_free(h);
     return 0;
+}
+static int alive(u32 ref) {                                      /* the ped still exists: the game's own test (0x7C1B4AD) */
+    u32 g = ref ? AT(PEDS, 0x20, u32 *)[ref & 0x1FFFF] : 0;
+    return ref && !(~g & AT(PEDS, 0x28, u32)) && (g & 0x7FE0000) == (ref & 0xFFFE0000);
 }
 static u32 ref_of(u8 *ped) {                                     /* index and generation of a ped */
     u32 i = (u32)((u64)(ped - AT(PEDS, 0, u8 *)) / AT(PEDS, 8, u32)) & 0x1FFFF;
@@ -192,10 +199,11 @@ static u32 body_part(u32 category) {
 TABLE GARMENTS[] = {
     0xB82D0DBA, 0xE06D30CE, 0xB7174333, 0x1B3E549C, 0x7E42EB60,  /* jackets, coats, tshirts, shirts, blouses */
     0x3F50F104, 0x690FFEE0, 0x70D4BE6A, 0x34596CE1,              /* tanktops, sweatshirts, hoodies, basetops */
+    0x0697144C,                                                  /* jerseys */
     0x1D4C528A, 0x917311A8, 0xA0E3AB7F, 0x4E347DC1,              /* pants, shorts, skirts, basebottoms */
     0xE067789F, 0x0D8B899D, 0x908852AF, 0x596DBAB8, 0xAC82AD6B,  /* dress, onepiecesuits, bodysuit, costume, fullbody */
     0x1FA32872, 0xB26E035D, 0xA997270C, 0xAFD70A65,              /* swimsuit, lingerie, bras, bra */
-    0x7B420F92, 0xD7C6BADD, 0x777EC6EF,                          /* socks, shoes, boots */
+    0x7B420F92, 0x7F407DB0, 0xD7C6BADD, 0x777EC6EF,              /* socks, hosiery, shoes, boots */
 };
 TABLE STAYS[] = {
     0x864B03AE, 0x44D2709F, 0x7C50AD43, 0x83A664E7, 0x50FA3613,  /* hair, beard, brows, lashes, wigs */
@@ -263,15 +271,14 @@ static int who_is(u8 *ped) {                                     /* model hash: 
     u64 hash = model ? AT(model, 0x60, u64) : 0;
     return hash == 0xFBF1DAE41545B75Dull ? 0 : hash == 0x6B13B6B43F959856ull ? 1 : -1;
 }
-static int undress(u8 *ped, u8 *outfit, int n) {                 /* the body and what stays */
+static int undress(u8 *ped, u8 *outfit) {                 /* the body and what stays */
     u32 bare = captured(ped, BODY);
     if (!bare) return 0;
-    if (n == 1)
-        for (u32 i = AT(request(bare), 0x4C, u32); i--;) {
-            struct item it = AT(request(bare), 0x50, struct item *)[i];
-            item_remove(it.hash, bare);
-            item_add(&it, bare, 0, 1);
-        }
+    for (u32 i = AT(request(bare), 0x4C, u32); i--;) {           /* a capture may write a piece as its group, clothes included */
+        struct item it = AT(request(bare), 0x50, struct item *)[i];
+        item_remove(it.hash, bare);
+        item_add(&it, bare, 0, 1);
+    }
     for (u32 i = 0; i < AT(outfit, 0x160, u32); i++) {           /* as single items: by group the whole outfit would come along */
         u8 **e = worn(outfit, i);
         if (is_fixed(AT(e[0], 0x54, u32)) && !left_out(outfit, e[0])) item_add((struct item *)e[1], bare, 0, 0);
@@ -287,24 +294,40 @@ static void add_list(u32 h, u8 *outfit, int n) {
         capture_item(&h, body_of(outfit), p->group, p->hash, p->variation, groups_done, 0, 0);
     }
 }
-static int dress_again(u8 *ped, u8 *outfit, int n) {             /* 1 = asked for */
-    if (S.who[n].count && !(S.who[n].tries & 1)) {
-        u32 h = captured(ped, EVERYTHING);
-        if (!h) return 0;
-        add_list(h, outfit, n);
-        return put_on(ped, h);
-    }
-    u32 character = n ? 0xD058819F : 0x072B3FF4;
+static u8 *own_outfit(int n) {                                   /* the request of the character's current slot, else of the default one */
     for (u32 i = 0; i < RECORD_COUNT; i++) {
         u8 *record = RECORDS + i * 0x948;
-        if (AT(record, 0, u32) != character) continue;
-        u32 slot = AT(record, 0x20, u32);
-        unlock(OUTFIT_LOCK);                                     /* the game calls it without; it takes locks of its own */
-        wear_slot(character, slot, 0, 0);
-        lock(OUTFIT_LOCK);
-        return 1;
+        if (AT(record, 0, u32) != (n ? 0xD058819F : 0x072B3FF4)) continue;   /* joaat: player_lucia, player_jason */
+        u32 name = AT(record, 0x20, u32);
+        for (int pass = 0; pass < 2; pass++, name = SLOT_DEFAULT)
+            for (u32 k = 0; k < AT(record, 0x18, u16); k++) {
+                u32 *slot = AT(record, 0x10, u32 *) + k * 4;     /* name, request, two more */
+                u8 *r = slot[0] == name ? request(slot[1]) : 0;
+                if (r && AT(r, 0x4C, u32)) return r;
+            }
     }
     return 0;
+}
+static int is_worn(u8 *outfit, u32 category) {
+    for (u32 i = 0; i < AT(outfit, 0x160, u32); i++) if (AT(worn(outfit, i)[0], 0x54, u32) == category) return 1;
+    return 0;
+}
+static int add_own(u32 h, u8 *outfit, int n) {                   /* the slot's items, but nothing twice: what is worn stays */
+    u8 *own = own_outfit(n);
+    if (!own) return 0;
+    for (u32 i = 0; i < AT(own, 0x4C, u32); i++) {
+        struct item *it = AT(own, 0x50, struct item *) + i;
+        u8 *item = item_of(ITEMS, it->hash);
+        if (!item || !is_worn(outfit, AT(item, 0x18, u32))) item_add(it, h, 0, 0);
+    }
+    return 1;
+}
+static int dress_again(u8 *ped, u8 *outfit, int n) {             /* 1 = asked for: the ped as it is, plus the list or the slot */
+    u32 h = captured(ped, EVERYTHING);
+    if (!h) return 0;
+    if (S.who[n].count && !(S.who[n].tries & 1)) add_list(h, outfit, n);
+    else if (!add_own(h, outfit, n)) { request_free(h); return 0; }
+    return put_on(ped, h);
 }
 
 /* ---- an accepted press, from the store to the clothes being seen off or on. It ends in exactly one of the four counters,
@@ -332,7 +355,7 @@ static void step(u8 *ped, u8 *outfit, int n) {
         w->undressed = 1;
         w->ped = S.ped;
         w->tries = 0;
-        if (undress(ped, outfit, n)) return;
+        if (undress(ped, outfit)) return;
     } else {
         if (!S.doing || in_flight()) return;
         /* the game may apply a finished request later than it frees it (queue 0xB054420): only what the ped wears counts */
@@ -413,6 +436,8 @@ void tick(void *script_lock) {
         }
     }
     S.ready = can;
+    S.hold = 0;
+    for (u32 i = 0; i < 2; i++) S.hold |= (u32)(S.who[i].undressed && alive(S.who[i].seen)) << i;
     S.off_failed += (u32)press;
     unlock(OUTFIT_LOCK);
 }

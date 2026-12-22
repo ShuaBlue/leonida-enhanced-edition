@@ -3248,35 +3248,35 @@ static int exr_get(void) { return live_get("Explosion dismemberment"); }
 static int exr_set(int v) { return live_set("Explosion dismemberment", v); }
 /* No clothing (gNC, undress/undress.c). At a press the game side makes a list of the clothes and waits with taking them off until
    nc_tick has stored it in clothes.txt, together with who is undressed. A new game gets both back. The row goes off only once
-   nobody is undressed: the game side dresses them (closing), then nc_tick switches it off. nc_tick also tells the player when
+   nobody in the game is undressed (hold): the game side dresses them (closing), then nc_tick switches it off. nc_tick also tells the player when
    a press did not work, and logs the counters. */
 #define NC_S      0xE813000u
 #define NC_FILE   DIR_ "/clothes.txt"
 #define NC_PIECES 40
-#define NC_OLD    DIR_ "/clothes.old"            /* clothes.txt before a list took the place of a longer, quite different one */
 struct ncwho { uint32_t version, stored, count, undressed, left, ped, seen, outfit, since, tries, list[NC_PIECES][3]; };
 struct ncst {
     uint32_t frame, held, hide, pressed, handled, pressed_at, undressed, dressed, off_failed, blocked, let_through;
     uint32_t ready, ticked, calls, clothes, worn, loaded, empty, flight, flight_at, committing, early, on_failed, by_itself;
     uint32_t landed, closing, doing, rest[(0x200 - 0x6C) / 4];
     struct ncwho who[2];
-    uint32_t garments, listed_on, lost;
+    uint32_t garments, listed_on, lost, hold;
 };
 _Static_assert(offsetof(struct ncst, loaded) == 0x40 && offsetof(struct ncst, doing) == 0x68 &&
-               offsetof(struct ncst, who) == 0x200 && sizeof(struct ncst) == 0x61C, "undress.c struct state");
+               offsetof(struct ncst, who) == 0x200 && sizeof(struct ncst) == 0x620, "undress.c struct state");
 static const char *const NC_WHO[2] = { "Jason", "Lucia" };
 static struct ncst g_nc;                           /* as last read */
 static struct ncwho g_nc_disk[2];                  /* count, undressed, left and list as in clothes.txt */
 static int g_nc_ready;                             /* 0 = not looked at in this game yet, 1 = running, -1 = store failed */
-static uint32_t g_nc_closing;                      /* 1 = the row goes off as soon as nobody is undressed */
+static uint32_t g_nc_closing;                      /* 1 = the row goes off as soon as nobody in the game is undressed */
 static int ncr_get(void) { return g_own ? live_get("No clothing") : -1; }
 static const char *nc_busy(void) {                 /* who has to be dressed before the row goes off, NULL = nobody */
     struct ncst s;
     if (phys_rw(g_base + NC_S, &s, sizeof s, 0)) return NULL;
-    return s.who[0].undressed && s.who[1].undressed ? "everybody" : s.who[0].undressed ? NC_WHO[0] : s.who[1].undressed ? NC_WHO[1]
-           : s.doing ? "everybody" : NULL;
+    return s.hold == 1 || s.hold == 2 ? NC_WHO[s.hold - 1] : s.hold || s.doing ? "everybody" : NULL;
 }
+static void nc_tick(void);
 static int ncr_set(int v) {
+    if (!v) nc_tick();                             /* what changed in the last second is stored before the row goes off */
     const char *who = v ? NULL : nc_busy();
     if (!who) {
         g_nc_closing = 0;
@@ -3310,7 +3310,7 @@ static void nc_read(void) {
     if (nc_parse(f)) { memset(g_nc_disk, 0, sizeof g_nc_disk); lg(NC_FILE ": not readable, no clothes known"); }
     fclose(f);
 }
-static int nc_write(const char *file, const struct ncwho *who) {   /* a new file on the disk, then renamed: the old one or the new one, never half */
+static int nc_write(const struct ncwho *who) {     /* a new file on the disk, then renamed: the old one or the new one, never half */
     FILE *f = fopen(NC_FILE ".new", "w");
     if (!f) return -1;
     int r = 0;
@@ -3322,19 +3322,12 @@ static int nc_write(const char *file, const struct ncwho *who) {   /* a new file
     r |= fprintf(f, "end\n") < 0;
     r |= fflush(f) || fsync(fileno(f));
     r |= fclose(f) != 0;
-    if (!r && !rename(NC_FILE ".new", file)) return 0;
+    if (!r && !rename(NC_FILE ".new", NC_FILE)) return 0;
     unlink(NC_FILE ".new");
     return -1;
 }
 static int nc_same(const struct ncwho *a, const struct ncwho *b) {
     return a->count == b->count && a->undressed == b->undressed && a->left == b->left && !memcmp(a->list, b->list, a->count * sizeof a->list[0]);
-}
-static int nc_loses(const struct ncwho *old, const struct ncwho *next) {   /* fewer pieces and none of the old ones */
-    if (!next->count || next->count >= old->count) return 0;
-    for (uint32_t i = 0; i < old->count; i++)
-        for (uint32_t k = 0; k < next->count; k++)
-            if (old->list[i][0] == next->list[k][0]) return 0;
-    return 1;
 }
 static void nc_tick(void) {
     struct ncst s;
@@ -3356,17 +3349,7 @@ static void nc_tick(void) {
         g_nc_ready = 1;
         g_nc_closing |= s.closing;                 /* a payload restart takes over what the running game was asked */
     }
-    if (g_nc_closing && !s.doing && !s.who[0].undressed && !s.who[1].undressed) {
-        if (live_set("No clothing", 0)) return;
-        int i = cfg_index("No clothing");
-        g_nc_closing = 0;
-        g_on[i] = g_cfg[i] = 0;
-        int w = cfg_set("No clothing", 0);
-        lg("No clothing row: everybody dressed, now off%s", w ? " (settings.txt NOT written)" : "");
-        notify("No clothing off%s", w ? ", but settings.txt was not written (see payload.log)" : "");
-    }
     if (s.closing != g_nc_closing) phys_rw(g_base + NC_S + offsetof(struct ncst, closing), &g_nc_closing, 4, 1);
-    if (ncr_get() != 1) return;
     struct ncwho next[2];
     uint32_t version[2];
     int changed = 0;
@@ -3379,9 +3362,7 @@ static void nc_tick(void) {
         if (!whole) version[n] = s.who[n].stored;
         changed |= !nc_same(&next[n], &g_nc_disk[n]);
     }
-    if (nc_loses(&g_nc_disk[0], &next[0]) || nc_loses(&g_nc_disk[1], &next[1]))
-        lg("No clothing: a shorter list of other clothes, the one before %s", nc_write(NC_OLD, g_nc_disk) ? "could NOT be kept" : "is kept in " NC_OLD);
-    if (changed && nc_write(NC_FILE, next)) {
+    if (changed && nc_write(next)) {
         if (g_nc_ready > 0) lg("No clothing: " NC_FILE " NOT written: nobody gets undressed");
         g_nc_ready = -1;
     } else {
@@ -3403,6 +3384,14 @@ static void nc_tick(void) {
     if (s.empty != g_nc.empty)
         notify("No clothing: this outfit has too many pieces to be remembered, so it stays on.");
     g_nc = s;
+    /* s.closing: since then the game side takes no press that undresses, so none can have come in after this look */
+    if (!g_nc_closing || !s.closing || s.doing || s.hold || live_set("No clothing", 0)) return;
+    int i = cfg_index("No clothing"), w = cfg_set("No clothing", 0);
+    uint32_t zero = g_nc_closing = 0;
+    g_on[i] = g_cfg[i] = 0;
+    phys_rw(g_base + NC_S + offsetof(struct ncst, closing), &zero, 4, 1);
+    lg("No clothing row: everybody dressed, now off%s", w ? " (settings.txt NOT written)" : "");
+    notify("No clothing off%s", w ? ", but settings.txt was not written (see payload.log)" : "");
 }
 static int wfr_get(void) { int i = cfg_index("Weather fix"); return i < 0 ? -1 : g_on[i]; }
 static int wfr_set(int v) {
