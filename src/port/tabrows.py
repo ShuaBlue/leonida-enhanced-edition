@@ -316,9 +316,13 @@ def extend(data):
         data[at] = row_object(at, value, rec_at, maxv != 0, game_vt, joaat(key + "_row"))
         pointers.append(BASE + at)
     end = obj_at + 104 * len(objects)
-    if TITLES + 80 * len(ROWS) > TAB_END or ROW_LIST + 8 * (len(pointers) + 1) > 0xE806040 or end > TITLES:
+    # The labels' space runs out first: a row takes about 0x128 bytes there (texts, label entries, row object).
+    if end > TITLES:
+        raise ValueError(f"no label space left: labels and row objects end at {end:#x}, the title records start at "
+                         f"{TITLES:#x}. Shorten descriptions or move TITLES up")
+    if TITLES + 80 * len(ROWS) > TAB_END or ROW_LIST + 8 * (len(pointers) + 1) > 0xE806040:
         raise ValueError(f"tab data does not fit (titles to {TITLES + 80 * len(ROWS):#x}, list to "
-                         f"{ROW_LIST + 8 * (len(pointers) + 1):#x}, objects to {end:#x}, limits {TAB_END:#x}, 0xe806040, {TITLES:#x})")
+                         f"{ROW_LIST + 8 * (len(pointers) + 1):#x}, limits {TAB_END:#x}, 0xe806040)")
 
     for a in OLD_LABELS + (OLD_LIST,):
         del data[a]

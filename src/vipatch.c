@@ -3526,10 +3526,9 @@ static int mm_set(int v) {
     uint16_t none = 0;
     if (mm_get() < 0) return -1;
     if (v < 2) return live_write(gMR, MR_N, 0) || live_set("Menu music off", v) ? -1 : 0;
-    if (phys_rw(g_base + MR_S, &none, sizeof none, 1) || live_write(gMR, MR_N, 1)) return -1;
-    if (!live_set("Menu music off", 1)) return 0;
-    live_write(gMR, MR_N, 0);                              /* never the radio over the menu's own music */
-    return -1;
+    /* Off first: never the radio over the menu's own music, and a payload stopped in between leaves a plain Off */
+    if (live_set("Menu music off", 1) || phys_rw(g_base + MR_S, &none, sizeof none, 1)) return -1;
+    return live_write(gMR, MR_N, 1);
 }
 
 struct orow {
@@ -3725,8 +3724,7 @@ static void rows_tick(void) {
 static int g_own_last_n = -1;                           /* own_tick: modifier count at the last check (reset per game) */
 /* Before installing the tab in the own block, check every byte between its
    first and last records, including zero gaps. Return 0 for empty or ours,
-   1 for foreign bytes, 2 for different records with our signature, -1 on
-   a read failure. A previous build can have the same row signature. */
+   1 for foreign bytes, -1 on a read failure. */
 static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
     static uint8_t want[TAB_HI - TAB_LO], cur[TAB_HI - TAB_LO];
     uint32_t lo = TAB_HI, hi = TAB_LO;
@@ -3740,21 +3738,28 @@ static int tab_area(uint64_t base, uint32_t *at, uint8_t *byte) {
     }
     if (lo >= hi) return 0;
     if (phys_rw(base + lo, cur + (lo - TAB_LO), hi - lo, 0)) return -1;
-    static const uint8_t SIG[8] = { 0xfe, 0xed, 0xc8, 0xf2, 0xfe, 0xed, 0xc8, 0xf2 };   /* row record start */
     for (uint32_t a = lo; a < hi; a++) {
         uint8_t c = cur[a - TAB_LO];
-        if (c && c != want[a - TAB_LO]) {
-            int recs = 0, sig = 0;
-            *at = a; *byte = c;
-            for (size_t i = 0; i < sizeof g_names / sizeof g_names[0]; i++) {
-                const struct pline *l = &g_names[i];
-                if (l->rva < TAB_LO || l->rva + l->n > TAB_HI || l->n < 8 || memcmp(want + (l->rva - TAB_LO), SIG, 8)) continue;
-                recs++; sig += !memcmp(cur + (l->rva - TAB_LO), SIG, 8);
-            }
-            return recs && sig * 2 >= recs ? 2 : 1;   /* most of our row records already there: a tab, not another mod */
-        }
+        if (c && c != want[a - TAB_LO]) { *at = a; *byte = c; return 1; }
     }
     return 0;
+}
+/* The tab's lines are neither all the game's nor all ours: 1 = another Leonida build's tab is in this game (Leonida
+   updated while the game runs). It has row records at places of ours, but its labels, lists or records differ. The
+   row objects (104 bytes) are left out: the game writes into them. */
+static int tab_other_build(uint64_t base) {
+    static const uint8_t SIG[8] = { 0xfe, 0xed, 0xc8, 0xf2, 0xfe, 0xed, 0xc8, 0xf2 };   /* row record start */
+    static uint8_t want[2048], cur[2048];
+    int records = 0, differs = 0;
+    for (size_t i = 0; i < sizeof g_names / sizeof g_names[0]; i++) {
+        const struct pline *l = &g_names[i];
+        if (l->rva < TAB_LO || l->rva + l->n > TAB_HI || l->n == 104) continue;
+        hexb(l->new_, want, sizeof want);
+        if (phys_rw(base + l->rva, cur, l->n, 0)) return 0;
+        records += l->n >= sizeof SIG && !memcmp(cur, SIG, sizeof SIG);
+        differs |= memcmp(cur, want, l->n) != 0;
+    }
+    return records && differs;
 }
 
 static void own_tick(void) {
@@ -3814,7 +3819,6 @@ static void own_tick(void) {
             if (ta) {
                 lg("LEONIDA tab skipped (unreadable or occupied, rva %x byte %02x)", at, byte);
                 tab_why = ta < 0 ? "its memory could not be read"
-                        : ta == 2 ? "an older VI-Patch or Leonida tab is in this game. Restart GTA VI to get this one"
                         : "another mod uses its memory";
                 bad++; continue;
             }
@@ -3831,7 +3835,10 @@ static void own_tick(void) {
         if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC ? live_write(g->l, g->n, 1) :
                              g->l == gMR ? mm_set(2) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
-            if (g->l == g_names && g_own) tab_why = st == S_MIXED ? "another mod changed its memory" : "its memory could not be read or written";
+            if (g->l == g_names && g_own)
+                tab_why = st != S_MIXED ? "its memory could not be read or written"
+                        : tab_other_build(g_base) ? "the tab of another Leonida version is in this game. Restart GTA VI to get this one"
+                        : "another mod changed its memory";
             bad++; continue;
         }
         if (g->l == g_names) g_tab_ready = 1;

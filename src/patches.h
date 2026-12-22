@@ -570,18 +570,19 @@ static const struct pline gNC[] = {
   {0x8386fdf, 7, "80bf5c04000000", "e91cb148069090"},   /* pad manager update, before the button events -> pad_entry */
   {0x6b98edb, 5, "e8608146f9", "e8f197c707"},   /* native PLAYER_PED_ID: its lock call -> tick, which takes the lock */
 };
-/* Menu music off: the music of the pause menu and the map (frontend audio entity 0xCC464E0, update 0x47FA610). Line 0
-   makes its idle state read the suppress byte (0 or 1) as set: it never starts. Line 1 makes the "should it play" test
-   0x4800580 answer 0 (ret after its xor eax, eax): music that plays stops and gives its streaming slot back. */
+/* Menu music off: the music of the pause menu and the map (frontend audio entity 0xCC464E0, update 0x47FA610). Both
+   sites are reached only with one of them open and the script flag PlayMenuMusic (counter 0xD66BC5C) not set. Line 0
+   leaves the idle state without a start. Line 1 makes the "should it play" test 0x4800580 answer with the flag alone:
+   music that plays stops and gives its streaming slot back. Music a script asks for plays as in the game. */
 static const struct pline gMM[] = {
-  {0x47fb22f, 1, "00", "ff"},
-  {0x4800582, 1, "40", "c3"},
+  {0x47fb2f8, 7, "803d21abeb0900", "eb339090909090"},
+  {0x48005b5, 7, "803d6458eb0900", "e9c10000009090"},
 };
 /* Menu music radio (asm/menu_radio.asm): the player's radio plays on in the pause menu and on the map. Hooks: the
    player's playing emitter in the radio update, the menu test of audio timer 3, the paused state of audio timer 2.
    The Menu Music row puts gMM in with it (vipatch.c mm_set), so the menu's own music never plays over the radio. */
 static const struct pline gMR[] = {
-  {0xe824000, 174, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "c4c17a598fd40f0000c5f97ec085c07e07c605e800000008e96a45d9f7cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc89d84409d824018805b4000000740d803daa000000000f858c5807f3803dbd1de9ff00e95e5807f3cccccccccccccccccccccccccccccccccccccccccccccccce89b5507f3be01000000803d6f000000007416fe0d67000000803d610000000074070fb635781de9ffe9a72dd7f7"},
+  {0xe824000, 190, "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "c4c17a598fd40f0000c5f97ec085c07e10833da07be4fe007f07c605df00000008e96145d9f7cccccccccccccccccccccccccccccccccccccccccccccccccccc89d84409d824018805b4000000740d803daa000000000f858c5807f3803dbd1de9ff00e95e5807f3cccccccccccccccccccccccccccccccccccccccccccccccc803d7900000000742bfe0d71000000e80c6861f20a05670000007418488b056579dffe833802740c0fb635721de9ffe9a12dd7f7be01000000e9972dd7f7"},
   {0x65b857e, 9, "c4c17a598fd40f0000", "e97dba260890909090"},
   {0x18998bf, 7, "803d5ac5e10c00", "e97ca7f80c9090"},
   {0x6596e50, 5, "be01000000", "e92bd22808"},
