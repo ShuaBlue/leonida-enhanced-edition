@@ -1471,13 +1471,14 @@ static void rc_ui_entry(uint64_t obj, uint32_t tpl_hash) {
    runs the original lookup and stores the object ptr (0xE6E3180), a hit count (0xE6E3188) and a copy (0xE6E3190).
    v2: the cave itself writes "Custom\0" into that object's string right away (same checks: vtable GAME_TEXT_VTABLE, >= 7
    chars; counter 0xE6E318C), so the first wheel view already reads "Custom". rc_fast (250 ms) then re-checks (or writes
-   it if the cave did not) and puts the site back to the payload names jump. Other keys go to the names cave as before. */
+   it if the cave did not) and takes the capture off the site. Other keys go to the names cave as before. */
 #define CAP_RES   0xE6E3180u
 static const char CAP_HEX[] = "81fe864409fd7405e9f36401004883ec08e8900000004883c408ff05680eeeff488905590eeeff4885c07479515231c9488b140850488d05540eeeff488914085883c10883f93072e7488b1031c950488b040a52488d15650eeeff4889040a5a5883c10883f94072e5488d0da01ab1fb483908752e488b50084885d2742531c9803c0a00741dffc183f90772f3c7024375737466c742046f6dc6420600ff05e90deeff5a59c3554889e541574156e9957861f3";
 static int g_rc_cap;                          /* 0 off, 1 waiting for the wheel, 2 done */
 static int rc_cap_reuse(void);
 static void rc_cap_install(void) {
-    uint8_t site[8], cave[179], cur[179];
+    uint8_t cave[179], cur[179]; int capture, icon;
+    if (g_rc_cap == 1) return;                /* still waiting for the wheel */
     if (!g_tab_ready) {                       /* the capture chains to the tab's names jump: without the tab, no name */
         static int64_t said;
         if (now_ms() - said > 60000) { said = now_ms(); lg("Radio: the LEONIDA tab is not in this game: Custom plays without its name and song line"); }
@@ -1485,12 +1486,12 @@ static void rc_cap_install(void) {
     }
     if (rc_cap_reuse()) return;
     hexb(CAP_HEX, cave, sizeof cave);
-    if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio: names site is not the payload names jump: name capture skipped"); return; }
+    if (names_site_read(g_base, &capture, &icon)) { lg("Radio: names site is not the payload names jump: name capture skipped"); return; }
     if (phys_rw(g_base + CAP_CAVE, cur, sizeof cur, 0)) { lg("Radio: capture cave area unreadable: name capture skipped"); return; }
     for (size_t i = 0; i < sizeof cur; i++) if (cur[i] && cur[i] != cave[i]) { lg("Radio: capture cave area 0x%x not free: name capture skipped", CAP_CAVE); return; }
     static const uint8_t z[0x80];
     if (phys_rw(g_base + CAP_RES, (void *)z, sizeof z, 1) || phys_rw(g_base + CAP_CAVE, cave, sizeof cave, 1) ||
-        phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_NEW, 8, 1)) { lg("Radio: capture install write failed"); names_site_back(g_base); return; }
+        names_site_capture(g_base, 1)) { lg("Radio: capture install write failed"); names_site_capture(g_base, 0); return; }
     g_rc_cap = 1;
     lg("Radio: name capture in (site 0x%x -> 0x%x): waiting for the wheel to ask key fd094486", CAP_SITE, CAP_CAVE);
 }
@@ -1499,7 +1500,7 @@ static void rc_cap_poll(void) {
     uint32_t hits = 0; uint64_t obj = 0;
     if (phys_rw(g_base + CAP_RES + 8, &hits, 4, 0) || !hits) return;
     phys_rw(g_base + CAP_RES, &obj, 8, 0);
-    names_site_back(g_base);                      /* site back to the payload names jump first */
+    names_site_capture(g_base, 0);                /* off the site first (the icon hook may still have it) */
     g_rc_cap = 2;
     uint64_t vt = 0, str = 0; char old[64] = {0};
     if (!obj || rc_rd(obj, &vt, 8) || rc_rd(obj + 8, &str, 8) || !str || rc_rd(str, old, sizeof old - 1)) {
@@ -1719,8 +1720,8 @@ static int wheel_on_custom(int need_tuned) {   /* need_tuned: [radio+0xF68] must
 }
 /* folders in Custom (issues #131 / #149): state shared by rc_pad and the icon code below */
 #define FIC_MAX RADIO_MAX_FOLDERS
-static int g_fic_n = 1, g_fic_i, g_fic_songs[FIC_MAX], g_fic_cover[FIC_MAX], g_fold, g_ip_pinned, g_ip_px;  /* g_ip_px: folder whose pixels the picture holds */
-static uint64_t g_fic_img[FIC_MAX], g_fic_tex[FIC_MAX], g_fic_ui[FIC_MAX];   /* image, grcTexture, UI texture per folder */
+static int g_fic_n = 1, g_fic_songs[FIC_MAX], g_fic_cover[FIC_MAX], g_fold;
+static int g_ip_px;                        /* folder whose pixels the picture holds; -1 = an earlier payload's, not known */
 static char g_fic_name[FIC_MAX][64];       /* folder names from folders.txt (station.txt, else the folder): wheel label, last-folder.txt */
 static int g_fic_loaded;                   /* folders.txt read this game (the label needs it, also without the icon) */
 static void fic_load(void);
@@ -2498,15 +2499,18 @@ static void lv_tick(void) {
 }
 /* Own wheel icon (RADIO-INJECT.md sec. 7; game facts from the user's notes + our dump decode, our own code). Custom's row
    uses the donor station's icon key (The Vault). The image hook hands ours out for that key; anything failing = The Vault stays.
-   1. ri_iconhook (runs/radioinject/icon.c, 312 B at RI_ICONHOOK) is chained in front of the names cave at the text
-      lookup 0x1E19C40 (a game UI thread). Pass 1: the UI image factory 0x8E418B0(1, 1, &{128, 128}, 0, 0, 0)
-      (= RawImage::Create, format 1 RGBA) -> image, count +1. It never makes a GPU texture (+0x10 stays 0, any thread).
+   1. ri_iconhook (radioinject/icon.c, RI_ICONHOOK) is put on the text lookup site 0x1E19C40 (a game UI thread) as soon as
+      Custom is set up, in front of the name capture when that still waits for the wheel to ask Custom's name. It keeps the
+      site until the game asks for a text, however long that takes: at that one lookup it calls the UI image factory
+      0x8E418B0(1, 1, &{128, 128}, 0, 0, 0) (= RawImage::Create, format 1 RGBA) -> image, count +1, and starts one helper
+      thread (libkernel pthread_create), which sleeps until step 3. The factory never makes a GPU texture (+0x10 stays 0).
    2. image +0x38 -> plane {u32 w, u32 h, u64 pitch, u64 size, u8 *data}: 128 rows of 512 B from RI_ICON_RGBA (ri_icon.h,
       made from one .rgba file by the Makefile; /data/leonida-ee/radio/icon-bgra.txt swaps R and B for a test).
-   3. Pass 2: the hook starts one helper thread (libkernel pthread_create) that calls GetTexture 0x8E51250(image, tm)
-      (image vtable slot 22) with tm = [[0xAEE73D0] + 0x9E80] (UI HAL's texture manager, vtable 0xA341A98; the other HAL
-      0xAEE73D8 as fallback). Off the render thread that call queues the texture and waits until the render thread made it,
-      so only our helper waits. Result: [image+0x10] = texture (vtable 0xA341D40), [[tex+0x60]] = grcTexture (128x128).
+   3. The helper calls GetTexture 0x8E51250(image, tm) (image vtable slot 22) with tm = [[0xAEE73D0] + 0x9E80] (UI HAL's
+      texture manager, vtable 0xA341A98; the other HAL 0xAEE73D8 as fallback). It makes the texture on
+      our helper while tm +0x48 (its render thread) is 0, as in every console log; else (0x1443854) it queues it and
+      waits for that thread, which only our helper may do. Result: [image+0x10] = texture (vtable 0xA341D40),
+      [[tex+0x60]] = grcTexture (128x128).
    4. How the picture reaches the wheel without touching the game's icon slots: "Own VI icon v3" below. */
 #include "ri_icon.h"
 #include "ri_iconhook.h"
@@ -2515,74 +2519,38 @@ static void lv_tick(void) {
 #define RI_HAL_B    0xAEE73D8u
 #define RI_TM_VT    0xA341A98u                 /* texture manager vtable (RVA) */
 #define RI_TEX_VT   0xA341D40u                 /* UI texture vtable (RVA; VA 0xA741D40) */
-static int g_ic_wait, g_ic_retries;           /* site back, waiting for the radio wheel; re-hooks of this step */
 static int g_ic;                              /* 0 not yet, 1 waiting for the image, 3 waiting for its texture, 2 ready, -1 off */
 static int64_t g_ic_t;
-static uint64_t g_ic_tex, g_ic_img;
+static uint64_t g_ic_tex, g_ic_ui, g_ic_img;  /* our one picture: grcTexture, UI texture, image */
 static int tex_dims_ok(uint64_t t, int want128) {
     uint16_t wh[2] = {0};
     if (t < 0x100000000ull || (t & 7) || rc_rd(t + 0x38, wh, 4)) return 0;
     return want128 ? wh[0] == 0x80 && wh[1] == 0x80 : wh[0] >= 1 && wh[0] <= 4096 && wh[1] >= 1 && wh[1] <= 4096;
-}
-static void ic_site_back(void) {             /* text lookup site back to the names jump (only if it is ours) */
-    uint8_t site[8];
-    if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && !memcmp(site, CAP_SITE_ICON, 8)) names_site_back(g_base);
 }
 static int ic_cave_ours(void) {
     uint8_t cave[RI_ICONHOOK_LEN], cur[RI_ICONHOOK_LEN];
     hexb(RI_ICONHOOK_HEX, cave, RI_ICONHOOK_LEN);
     return !phys_rw(g_base + RI_ICONHOOK, cur, sizeof cur, 0) && !memcmp(cur, cave, sizeof cave);
 }
-static int ic_site_hook(void) {
-    if (!ic_cave_ours()) { lg("Radio icon: another mod wrote over its hook: The Vault icon stays"); return -1; }
-    uint8_t site[8];
-    if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
-    return phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_ICON, 8, 1);
-}
 /* The icon hook is in the text tail, and every text lookup runs it while it has the site: once a second, as guard_tick. */
 static void ic_guard(void) {
-    if ((g_ic != 1 && g_ic != 3) || g_ic_wait || ic_cave_ours()) return;
-    ic_site_back(); g_ic = -1;
+    if (g_ic != 1 || ic_cave_ours()) return;
+    names_site_icon(g_base, 0); g_ic = -1;
     lg("Radio icon: another mod wrote over its hook: taken out, The Vault icon stays");
-}
-/* No text lookup within 10 s of a request (#276: seen after a game restart, the hook then gave up for the whole game).
-   The site goes back to the names jump and the request block stays as it is; while the radio wheel is open (it asks for
-   text) the site is hooked again, at most 3 times per step. A request a game thread has taken (req = step + 1) is waited
-   for, never written again. Anything else: The Vault icon, as before. */
-static void ic_lookup_wait(uint32_t step) {    /* step = the request: 1 image, 3 texture */
-    int64_t now = now_ms(); uint32_t req = 0; const char *what = step == 1 ? "image" : "texture";
-    if (!g_ic_wait && now - g_ic_t <= 10000) return;
-    if (phys_rw(g_base + RI_IC, &req, 4, 0)) req = 0;
-    if (g_ic_wait) {
-        if (req == step + 1) { g_ic_wait = 0; g_ic_t = now; return; }   /* taken just as the site went back */
-        if (req == step && g_ic_retries < 3) {
-            if (!g_rw_cb) return;
-            if (!ic_site_hook()) { g_ic_wait = 0; g_ic_t = now; lg("Radio icon: radio wheel open: asking again for the %s (%d of 3)", what, ++g_ic_retries); return; }
-        }
-    } else if (req == step && g_ic_retries < 3) {
-        ic_site_back(); g_ic_wait = 1;
-        lg("Radio icon: no text lookup in 10 s (%s step): asking again when the radio wheel is open", what);
-        return;
-    }
-    ic_site_back(); g_ic = -1; g_ic_wait = 0;
-    lg("Radio icon: no text lookup for the %s (request %u, %d retries): The Vault icon stays", what, req, g_ic_retries);
 }
 static uint64_t ic_tm(void) {                 /* the UI texture manager (checked by its vtable) */
     static const uint32_t hals[2] = { RI_HAL_A, RI_HAL_B };
     for (int i = 0; i < 2; i++) {
-        uint64_t hal = 0, tm = 0, vt = 0, rt = 0;
+        uint64_t hal = 0, tm = 0, vt = 0;
         if (phys_rw(g_base + hals[i], &hal, 8, 0) || !hal || rc_rd(hal + 0x9E80, &tm, 8) || !tm || rc_rd(tm, &vt, 8)) continue;
-        rc_rd(tm + 0x48, &rt, 8);
-        lg("Radio icon: HAL %c %llx texture manager %llx vt %llx render thread %llx", 'A' + i, (unsigned long long)hal,
-           (unsigned long long)tm, (unsigned long long)(vt - g_base), (unsigned long long)rt);
         if (vt == g_base + RI_TM_VT) return tm;
     }
     return 0;
 }
-static uint64_t ic_pthread_create(void) {
+static uint64_t ic_libkernel(const char *name) {
     static const char *const libs[] = { "libkernel.sprx", "libkernel_web.sprx", "libkernel_sys.sprx" };
     uint32_t h = 0; intptr_t f = 0;
-    for (int i = 0; i < 3 && !f; i++) if (!kernel_dynlib_handle(g_pid, libs[i], &h) && h) f = kernel_dynlib_dlsym(g_pid, h, "pthread_create");
+    for (int i = 0; i < 3 && !f; i++) if (!kernel_dynlib_handle(g_pid, libs[i], &h) && h) f = kernel_dynlib_dlsym(g_pid, h, name);
     return (uint64_t)f;
 }
 /* validator: image +0x10 == tex, tex vtable 0xA341D40, [[tex+0x60]] = grcTexture 128x128 */
@@ -2600,10 +2568,9 @@ static uint64_t ic_check_tex(uint64_t img, uint64_t tex) {
 #define RI_OWN_ICON 1   /* own VI icon ON again, through the image hook (ip_tick, runs/iconfix/ICONFIX.md): the slot swap
                            (ic_follow) crashed when the game unloaded the wheel icons while playing (console 2026-12-03) */
 /* Folders in Custom (issues #131 / #149, design B): the player writes /data/leonida-ee/radio/folders.txt (N, then
-   k|songs|cover 0/1|name per folder) and covers/<k>.rgba (128x128 RGBA). The steps below make ONE texture per folder
-   (its cover, else the VI icon), all ours and all pinned; the image hook hands the wheel the current folder's one.
-   L3 with the wheel open on Custom = next folder (rc_pad). Nothing of ours goes into
-   game-owned memory: the folder switch only changes OUR pointer IP_OURS. */
+   k|songs|cover 0/1|name per folder) and covers/<k>.rgba (128x128 RGBA). The steps below make ONE picture for all
+   folders, ours and pinned, with the current folder's cover (else the VI icon); the image hook hands it to the wheel.
+   L3 with the wheel open on Custom = next folder (rc_pad): its cover is written into that picture (ip_folder_changed). */
 static int fic_ready(void) {                 /* folders.txt written by the player this payload started */
     struct stat st;
     return g_player_t && !stat(RADIO_DIR "/folders.txt", &st) && st.st_mtime >= g_player_t;
@@ -2651,105 +2618,98 @@ static const uint8_t *fic_pixels(int k) {     /* folder k's cover, else the VI i
     }
     return RI_ICON_RGBA;
 }
-static void ri_icon(void) {
-    if (!RI_OWN_ICON) return;
-    if (g_ic < 0 || !g_ri_iconkey || g_rc_cap == 1) return;   /* the name capture owns the site until it is done */
-    if (g_ic == 0) { g_ic_wait = 0; g_ic_retries = 0; }
-    if (g_ic == 0 && !g_fic_i && !g_fic_loaded) return;   /* one picture per folder: wait for ri_tick's fic_load */
-    if (g_ic == 0 && g_fic_i) {               /* next folder's picture: same steps, fresh request block */
-        uint64_t ic[5] = { 1, 0, 0, 0, 0 };
-        if (phys_rw(g_base + RI_IC, ic, sizeof ic, 1) || ic_site_hook()) { lg("Radio icon: start failed (folder %d)", g_fic_i); ic_site_back(); g_ic = -1; return; }
-        g_ic = 1; g_ic_t = now_ms();
-        lg("Radio icon: asking the game for folder %d's 128x128 image", g_fic_i);
+/* Step 1: hook and request in. The request block says what an earlier payload did in this game: its picture, its image and
+   its helper (it sleeps until the pixels are in) are used, a request no text lookup took is made again. */
+static void ic_start(void) {
+    struct { uint32_t req, done; uint64_t img, tm, pcreate, tex; } ic = {0};
+    uint8_t cave[RI_ICONHOOK_LEN], cur[RI_ICONHOOK_LEN];
+    if (phys_rw(g_base + RI_IC, &ic, sizeof ic, 0)) return;
+    if (ic.img && ic.done == 3) {
+        g_ic = -1; g_ic_img = ic.img; g_ic_ui = ic.tex; g_ip_px = -1;
+        if (!(g_ic_tex = ic_check_tex(ic.img, ic.tex))) return;
+        g_ic = 2;
+        lg("Radio icon: texture %llx from an earlier payload in this game", (unsigned long long)g_ic_tex); return;
+    }
+    uint64_t tm = ic_tm();
+    if (!tm) return;                          /* the game's UI is not up yet: looked at again in 250 ms */
+    g_ic = -1;
+    if (!ic_cave_ours()) {
+        if (phys_rw(g_base + RI_ICONHOOK, cur, sizeof cur, 0)) return;
+        for (size_t i = 0; i < sizeof cur; i++) if (cur[i]) { lg("Radio icon: hook area 0x%x not free (older icon hook? restart the game): The Vault icon stays", RI_ICONHOOK); return; }
+        hexb(RI_ICONHOOK_HEX, cave, RI_ICONHOOK_LEN);
+        if (phys_rw(g_base + RI_ICONHOOK, cave, sizeof cave, 1) || !ic_cave_ours()) { lg("Radio icon: hook write failed"); return; }
+    } else if (ic.img && ic.done == 1 && ic.req) {
+        g_ic = ic.req == 3 ? 3 : 1; g_ic_t = now_ms(); g_ic_img = ic.img; g_ip_px = -1;
+        lg("Radio icon: image %llx from an earlier payload in this game%s", (unsigned long long)ic.img, g_ic == 3 ? ", texture still pending" : "");
         return;
     }
-    if (g_ic == 0) {
-        uint32_t req = 0, done = 0; uint64_t img = 0, tex = 0;
-        phys_rw(g_base + RI_IC, &req, 4, 0); phys_rw(g_base + RI_IC + 4, &done, 4, 0);
-        phys_rw(g_base + RI_IC + 8, &img, 8, 0); phys_rw(g_base + RI_IC + 0x20, &tex, 8, 0);
-        if (img && done == 3) {                       /* texture made by an earlier payload in this game */
-            g_ic = -1; g_ic_img = img;
-            if (!(g_ic_tex = ic_check_tex(img, tex))) return;
-            g_ic = 2;
-            lg("Radio icon: texture %llx from an earlier payload in this game", (unsigned long long)g_ic_tex); return;
-        }
-        if (img && (done == 2 || req == 3)) { g_ic = 3; g_ic_t = now_ms(); g_ic_img = img; lg("Radio icon: texture still pending from an earlier payload"); return; }
-        if (img && done == 1) { g_ic = 1; g_ic_t = now_ms(); lg("Radio icon: image %llx from an earlier payload in this game", (unsigned long long)img); }
-        else {
-            uint8_t cave[RI_ICONHOOK_LEN], cur[RI_ICONHOOK_LEN];
-            g_ic = -1;
-            hexb(RI_ICONHOOK_HEX, cave, RI_ICONHOOK_LEN);
-            if (phys_rw(g_base + RI_ICONHOOK, cur, sizeof cur, 0)) return;
-            if (memcmp(cur, cave, sizeof cave)) {
-                for (size_t i = 0; i < sizeof cur; i++) if (cur[i]) { lg("Radio icon: hook area 0x%x not free (older icon hook? restart the game): The Vault icon stays", RI_ICONHOOK); return; }
-                if (phys_rw(g_base + RI_ICONHOOK, cave, sizeof cave, 1) || phys_rw(g_base + RI_ICONHOOK, cur, sizeof cur, 0) || memcmp(cur, cave, sizeof cave)) { lg("Radio icon: hook write failed"); return; }
-            }
-            uint64_t ic[5] = { 1, 0, 0, 0, 0 };            /* req 1, done 0 | img | tm | pthread_create | tex */
-            if (phys_rw(g_base + RI_IC, ic, sizeof ic, 1) || ic_site_hook()) { lg("Radio icon: start failed"); ic_site_back(); return; }
-            g_ic = 1; g_ic_t = now_ms();
-            lg("Radio icon: asking the game for a 128x128 image (site 0x%x -> 0x%x)", CAP_SITE, RI_ICONHOOK);
-            return;
-        }
+    uint64_t pc = ic_libkernel("pthread_create"), us = ic_libkernel("sceKernelUsleep");
+    if (!pc || !us) { lg("Radio icon: pthread_create %llx / sceKernelUsleep %llx missing: The Vault icon stays", (unsigned long long)pc, (unsigned long long)us); return; }
+    uint64_t rt = ~0ull; rc_rd(tm + 0x48, &rt, 8);   /* log only: 0 = the helper makes the texture itself */
+    memset(&ic, 0, sizeof ic); ic.req = 1; ic.tm = tm; ic.pcreate = pc;
+    if (phys_rw(g_base + RI_ICONNEXT + 8, &us, 8, 1) || phys_rw(g_base + RI_IC, &ic, sizeof ic, 1) || names_site_icon(g_base, 1)) {
+        lg("Radio icon: start failed (text lookup site not the payload's?): The Vault icon stays"); return;
     }
+    g_ic = 1; g_ic_t = now_ms();
+    lg("Radio icon: asking the game for a 128x128 image (site 0x%x -> 0x%x, texture manager %llx render thread %llx)", CAP_SITE, RI_ICONHOOK,
+       (unsigned long long)tm, (unsigned long long)rt);
+}
+/* Step 2: the picture of the folder that plays into the game's image; 0 = done */
+static int ic_fill(uint64_t img) {
+    struct { uint32_t w, h; uint64_t pitch, size, data; } d = {0};
+    uint64_t dp = 0, link = 0;
+    if (!img || rc_rd(img + 0x38, &dp, 8) || !dp || rc_rd(dp, &d, sizeof d)) { lg("Radio icon: image %llx unreadable: The Vault icon stays", (unsigned long long)img); return -1; }
+    if (d.w != 0x80 || d.h != 0x80 || d.pitch < 0x200 || d.pitch > 0x2000 || d.size < d.pitch * 128 || !d.data) {
+        lg("Radio icon: image %llx is %ux%u pitch %llu size %llu data %llx: not used", (unsigned long long)img, d.w, d.h,
+           (unsigned long long)d.pitch, (unsigned long long)d.size, (unsigned long long)d.data); return -1;
+    }
+    if (rc_rd(img + 0x10, &link, 8) || link) { lg("Radio icon: image %llx already has a texture %llx: not used", (unsigned long long)img, (unsigned long long)link); return -1; }
+    int bgra = !access(RADIO_DIR "/icon-bgra.txt", F_OK);
+    static uint8_t row[512];
+    const uint8_t *src = fic_pixels(g_fold);
+    g_ip_px = g_fold;
+    for (int r = 0; r < 128; r++) {               /* pixels BEFORE the texture is made from them */
+        memcpy(row, src + r * 512, 512);
+        if (bgra) for (int x = 0; x < 512; x += 4) { uint8_t t = row[x]; row[x] = row[x + 2]; row[x + 2] = t; }
+        /* phys_rw, not kernel_proc_copyin: when the last row crosses into a new page, copyin zeroed the heap header
+           right after the buffer and the game's allocator crashed later (console 2026-12-09) */
+        if (phys_rw(d.data + (uint64_t)r * d.pitch, row, 512, 1)) { lg("Radio icon: pixel write failed at row %d", r); return -1; }
+    }
+    lg("Radio icon: our 128x128 picture in image %llx (data %llx pitch %llu%s)", (unsigned long long)img,
+       (unsigned long long)d.data, (unsigned long long)d.pitch, bgra ? ", BGRA" : "");
+    return 0;
+}
+/* every 250 ms (ri_tick) from Custom's set-up on, whether or not the wheel was opened: the picture is made before the
+   wheel asks for it (the wheel takes it when it opens, not while it is open) */
+static void ri_icon(void) {
+    if (!RI_OWN_ICON) return;
+    if (g_ic < 0 || !g_ri_iconkey) return;
+    if (g_ic == 0) { if (g_fic_loaded) ic_start(); return; }   /* the folders say which picture: wait for ri_tick's fic_load */
+    uint32_t done = 0;
     if (g_ic == 1) {
-        uint32_t done = 0; uint64_t img = 0;
+        uint32_t req = 3;
         phys_rw(g_base + RI_IC + 4, &done, 4, 0);
-        if (!done) { ic_lookup_wait(1); return; }
-        g_ic_wait = 0; g_ic_retries = 0;             /* the texture step has its own 3 */
-        ic_site_back();
+        if (!done) return;                   /* no text lookup yet */
+        names_site_icon(g_base, 0);
         g_ic = -1;
-        phys_rw(g_base + RI_IC + 8, &img, 8, 0);
-        struct { uint32_t w, h; uint64_t pitch, size, data; } d = {0};
-        uint64_t dp = 0, link = 0;
-        if (!img || rc_rd(img + 0x38, &dp, 8) || !dp || rc_rd(dp, &d, sizeof d)) { lg("Radio icon: factory gave no image (%llx): The Vault icon stays", (unsigned long long)img); return; }
-        if (d.w != 0x80 || d.h != 0x80 || d.pitch < 0x200 || d.pitch > 0x2000 || d.size < d.pitch * 128 || !d.data) {
-            lg("Radio icon: image %llx is %ux%u pitch %llu size %llu data %llx: not used", (unsigned long long)img, d.w, d.h,
-               (unsigned long long)d.pitch, (unsigned long long)d.size, (unsigned long long)d.data); return;
-        }
-        if (rc_rd(img + 0x10, &link, 8) || link) { lg("Radio icon: image %llx already has a texture %llx: not used", (unsigned long long)img, (unsigned long long)link); return; }
-        int bgra = !access(RADIO_DIR "/icon-bgra.txt", F_OK);
-        static uint8_t row[512];
-        const uint8_t *src = fic_pixels(g_fold);     /* the one picture starts with the current folder's cover */
-        g_ip_px = g_fold;
-        for (int r = 0; r < 128; r++) {               /* pixels BEFORE the texture is made: the render thread copies them */
-            memcpy(row, src + r * 512, 512);
-            if (bgra) for (int x = 0; x < 512; x += 4) { uint8_t t = row[x]; row[x] = row[x + 2]; row[x + 2] = t; }
-            /* phys_rw, not kernel_proc_copyin: when the last row crosses into a new page, copyin zeroed the heap header
-               right after the buffer and the game's allocator crashed later (console 2026-12-09) */
-            if (phys_rw(d.data + (uint64_t)r * d.pitch, row, 512, 1)) { lg("Radio icon: pixel write failed at row %d", r); return; }
-        }
-        lg("Radio icon: our 128x128 picture in image %llx (data %llx pitch %llu%s)", (unsigned long long)img,
-           (unsigned long long)d.data, (unsigned long long)d.pitch, bgra ? ", BGRA" : "");
-        uint64_t tm = ic_tm(), pc = ic_pthread_create();
-        if (!tm || !pc) { lg("Radio icon: texture manager %llx / pthread_create %llx missing: The Vault icon stays", (unsigned long long)tm, (unsigned long long)pc); return; }
-        uint64_t zero = 0; uint32_t req = 3;
-        if (phys_rw(g_base + RI_IC + 0x10, &tm, 8, 1) || phys_rw(g_base + RI_IC + 0x18, &pc, 8, 1) || phys_rw(g_base + RI_IC + 0x20, &zero, 8, 1) ||
-            phys_rw(g_base + RI_IC, &req, 4, 1) || ic_site_hook()) { lg("Radio icon: texture step start failed"); ic_site_back(); return; }
-        g_ic = 3; g_ic_t = now_ms(); g_ic_img = img;
-        lg("Radio icon: asking the render thread for the texture (helper thread, manager %llx)", (unsigned long long)tm);
+        phys_rw(g_base + RI_IC + 8, &g_ic_img, 8, 0);
+        if (done != 1) { lg("Radio icon: the game made no image or helper thread (image %llx): The Vault icon stays", (unsigned long long)g_ic_img); return; }
+        lg("Radio icon: image %llx made at a text lookup after %lld ms", (unsigned long long)g_ic_img, (long long)(now_ms() - g_ic_t));
+        if (ic_fill(g_ic_img)) { req = 0; phys_rw(g_base + RI_IC, &req, 4, 1); return; }   /* the helper ends */
+        if (phys_rw(g_base + RI_IC, &req, 4, 1)) { lg("Radio icon: texture request failed: The Vault icon stays"); return; }
+        g_ic = 3; g_ic_t = now_ms();
+        lg("Radio icon: asking our helper thread for the texture");
         return;
     }
     if (g_ic == 3) {
-        uint32_t done = 0; uint64_t tex = 0;
         phys_rw(g_base + RI_IC + 4, &done, 4, 0);
-        if (done >= 2) { ic_site_back(); if (g_ic_wait) { g_ic_wait = 0; g_ic_t = now_ms(); } }   /* taken while we waited */
-        if (done == 4) { g_ic = -1; lg("Radio icon: helper thread did not start: The Vault icon stays"); return; }
-        if (done != 3) {
-            if (done < 2) ic_lookup_wait(3);
-            else if (done == 2 && now_ms() - g_ic_t > 15000) { g_ic = -1; lg("Radio icon: texture not made in 15 s (render thread did not serve it): The Vault icon stays"); }
-            return;
-        }
+        if (done != 3) return;               /* our helper is at it */
         g_ic = -1;
-        phys_rw(g_base + RI_IC + 0x20, &tex, 8, 0);
-        uint64_t g = ic_check_tex(g_ic_img, tex);
-        if (!g) { if (g_fic_i) { g_fic_n = g_fic_i; g_ic = 2; g_ic_tex = g_fic_tex[0]; g_ic_img = g_fic_img[0]; lg("Radio folders: only %d folder picture(s)", g_fic_n); } return; }
-        lg("Radio icon: texture %llx made in %lld ms, grcTexture %llx 128x128 (folder %d)", (unsigned long long)tex, (long long)(now_ms() - g_ic_t),
-           (unsigned long long)g, g_fic_i);
-        if (g_fic_i < FIC_MAX) { g_fic_img[g_fic_i] = g_ic_img; g_fic_tex[g_fic_i] = g; g_fic_ui[g_fic_i] = tex; }
-        ++g_fic_i;   /* v3 live icon (console 2026-12-04: pixels written into the shown picture appear at once, wheel open):
-                        ONE picture for all folders; a folder switch copies that folder's pixels into it (ip_folder_changed) */
-        g_ic_img = g_fic_img[0]; g_ic_tex = g_fic_tex[0];
-        g_ic = 2;
+        phys_rw(g_base + RI_IC + 0x20, &g_ic_ui, 8, 0);
+        uint64_t g = ic_check_tex(g_ic_img, g_ic_ui);
+        if (!g) return;
+        lg("Radio icon: texture %llx made in %lld ms, grcTexture %llx 128x128", (unsigned long long)g_ic_ui, (long long)(now_ms() - g_ic_t), (unsigned long long)g);
+        g_ic_tex = g; g_ic = 2;
     }
 }
 /* Own VI icon v3 (runs/iconfix/ICONFIX.md, console 2026-12-03 crash): the old slot swap (ic_follow, removed) put OUR texture into the game's
@@ -2761,15 +2721,15 @@ static void ri_icon(void) {
 /* Own VI icon v3 / iconpick v2 (runs/iconhold/ICONHOLD.md): the hook at 0x37154B0 hands the wheel OUR picture for
    Custom's icon key, and the cave itself checks before every hand-out that our image still links our UI texture and
    our grcTexture is still pinned (refcount >= 2); otherwise the game's own texture is used. icon.c holds the image
-   (+1 at [img+8]); each grcTexture gets +1 at [grc+0x46] before it is published. Nothing of ours is ever put into
-   game-owned memory; folders = one fixed entry per folder, switching = one 8-byte store. */
+   (+1 at [img+8]); the grcTexture gets +1 at [grc+0x46] before it is published. Nothing of ours is ever put into
+   game-owned memory. The cave's table has room for 16 entries; our one picture is entry 0. */
 #include "iconpick2.h"                      /* IP2_CAVE_LEN / IP2_CAVE_HEX (runs/iconhold, check_iconpick2.py ALL OK) */
 #define IP_CAVE    0xE802D00u
 #define IP_KEY     (IP_CAVE + 0x80)         /* u64 Custom's icon key (donor) */
 #define IP_CUR     (IP_CAVE + 0x88)         /* u64 address of the entry handed out, 0 = off (game's own texture) */
 #define IP_SEEN    (IP_CAVE + 0x90)         /* u32 seen | used | calls | refused (game writes) */
 #define IP_LAST    (IP_CAVE + 0xA0)         /* u64 last key (game writes) */
-#define IP_PINNED  (IP_CAVE + 0xA8)         /* u64 folder 0 grc after its pin (payload only) */
+#define IP_PINNED  (IP_CAVE + 0xA8)         /* u64 our grc after its pin (payload only) */
 #define IP_ENT(k)  (IP_CAVE + 0xC0 + (k) * 0x18)   /* {u64 grc, u64 img, u64 uitex}: written once, then read-only */
 #define IP_SIZE    0x240
 _Static_assert(IP_ENT(FIC_MAX) - IP_CAVE == IP_SIZE, "folder icon table size");
@@ -2796,29 +2756,17 @@ static int ip_install(void) {               /* as the iconfix version, with the 
     lg("Radio icon: image hook v2 in (site 0x%x -> 0x%x, key %llx, validator in the cave)", IP_SITE, IP_CAVE, (unsigned long long)g_ri_iconkey);
     return 0;
 }
-static int ip_alive_k(int k) {
-    uint16_t rc = 0; uint64_t g = g_fic_tex[k];
-    if (!g || ic_check_tex(g_fic_img[k], g_fic_ui[k]) != g) return 0;   /* ic_check_tex logs a failure */
-    return !rc_rd(g + 0x46, &rc, 2) && rc >= 1;
-}
-static void ip_fill_single(void) {          /* texture from an earlier payload in this game: one folder picture */
-    if (g_fic_tex[0] || !g_ic_tex) return;
-    uint64_t tex = 0; phys_rw(g_base + RI_IC + 0x20, &tex, 8, 0);
-    g_fic_img[0] = g_ic_img; g_fic_tex[0] = g_ic_tex; g_fic_ui[0] = tex;
-    if (g_fic_i < 1) g_fic_i = 1;
-}
-static int ip_npics(void) { return g_fic_i < 1 ? 1 : g_fic_i > FIC_MAX ? FIC_MAX : g_fic_i; }
-static void ip_publish(void) {              /* ONE 8-byte store: the cave sees the old entry or the new one, never a mix */
-    int k = g_fold < ip_npics() && g_fic_tex[g_fold] ? g_fold : 0;
-    uint64_t e = g_base + IP_ENT(k);
-    phys_rw(g_base + IP_CUR, &e, 8, 1);
+static int ip_alive(void) {
+    uint16_t rc = 0;
+    if (!g_ic_tex || ic_check_tex(g_ic_img, g_ic_ui) != g_ic_tex) return 0;   /* ic_check_tex logs a failure */
+    return !rc_rd(g_ic_tex + 0x46, &rc, 2) && rc >= 1;
 }
 /* folder switch: copy the folder's 128x128 RGBA into OUR shown picture's pixel memory. Console 2026-12-04 (peeka /
    pokea): grcTexture +0x18 = pixel memory, linear RGBA, pitch 512, 64 KB, identical to the uploaded rows; a write shows
    at once even with the wheel open. Only our own pinned picture is written (validated first: alive, 128x128). */
 static void ip_folder_changed(void) {
-    if (g_ip != 2 || !g_fic_tex[0] || !ip_alive_k(0)) return;
-    uint64_t g = g_fic_tex[0], mem = 0;
+    if (g_ip != 2 || !ip_alive()) return;
+    uint64_t g = g_ic_tex, mem = 0;
     /* console 2026-12-04: the pixel memory is not always 4 KB aligned (1061e2ac00), so instead of guessing from the
        address, check its CONTENT: first and last row must be exactly the pixels we put in (folder g_ip_px) */
     if (!tex_dims_ok(g, 1) || rc_rd(g + 0x18, &mem, 8) || mem < 0x100000000ull || (mem & 0xFF)) {
@@ -2826,10 +2774,10 @@ static void ip_folder_changed(void) {
     }
     int bgra = !access(RADIO_DIR "/icon-bgra.txt", F_OK);
     static uint8_t buf[128 * 512], want[512], got[512];
-    /* g_ip_px first; then every other folder (console 2026-12-04: after a payload swap mid-game the shown picture still
-       holds the folder the EARLIER payload wrote, while this one starts at folder 0) */
-    int hit = -1;
-    for (int i = -1; i < g_fic_n && hit < 0; i++) {
+    /* g_ip_px first (-1 = the VI icon); then every other folder (console 2026-12-04: after a payload swap mid-game the
+       shown picture still holds the folder the EARLIER payload wrote) */
+    int hit = -2;
+    for (int i = -1; i < g_fic_n && hit < -1; i++) {
         int k = i < 0 ? g_ip_px : i;
         if (i >= 0 && k == g_ip_px) continue;
         const uint8_t *old = fic_pixels(k); int ok = 1;
@@ -2840,12 +2788,12 @@ static void ip_folder_changed(void) {
         }
         if (ok) hit = k;
     }
-    if (hit < 0) { lg("Radio folders: memory %llx is not one of our pictures: icon stays", (unsigned long long)mem); return; }
+    if (hit < -1) { lg("Radio folders: memory %llx is not one of our pictures: icon stays", (unsigned long long)mem); return; }
     if (hit != g_ip_px) { lg("Radio folders: shown picture is folder %d (an earlier payload's), not %d", hit, g_ip_px); g_ip_px = hit; }
     const uint8_t *px = fic_pixels(g_fold);
     memcpy(buf, px, sizeof buf);
     if (bgra) for (size_t i = 0; i < sizeof buf; i += 4) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
-    int r = phys_rw(mem, buf, sizeof buf, 1);    /* not kernel_proc_copyin (see the pixel writes in ri_icon) */
+    int r = phys_rw(mem, buf, sizeof buf, 1);    /* not kernel_proc_copyin (see the pixel writes in ic_fill) */
     if (!r) g_ip_px = g_fold;
     lg("Radio folders: folder %d picture written into the shown icon (%llx) rc %d", g_fold, (unsigned long long)mem, r);
 }
@@ -2854,10 +2802,9 @@ static void ip_folder_changed(void) {
 static void ip_rebuild(void) {
     uint64_t zero = 0; phys_rw(g_base + IP_CUR, &zero, 8, 1);   /* cave refuses from now on: The Vault icon */
     if (++g_ip_rebuilds > 2) { g_ip = -1; lg("Radio icon: pictures lost again: The Vault icon for this game"); return; }
-    g_ic = 0; g_fic_i = 0; g_fic_loaded = 0; g_ic_tex = 0; g_ic_img = 0; g_ip_pinned = 0;          /* old objects: left as they are (leak) */
-    memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_ic = 0; g_fic_loaded = 0; g_ic_tex = 0; g_ic_ui = 0; g_ic_img = 0;          /* old objects: left as they are (leak) */
     uint64_t z8 = 0; phys_rw(g_base + IP_PINNED, &z8, 8, 1);
-    uint64_t zic[5] = {0}; phys_rw(g_base + RI_IC, zic, sizeof zic, 1);   /* else ri_icon would take the OLD image (done 3) */
+    uint64_t zic[5] = {0}; phys_rw(g_base + RI_IC, zic, sizeof zic, 1);   /* else ic_start would take the OLD image (done 3) */
     g_ip = 1; lg("Radio icon: our pictures were dropped by the game's UI: making them again (%d)", g_ip_rebuilds);
 }
 static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
@@ -2866,35 +2813,29 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
     if (g_ip == 0) { int r = ip_install(); if (r == -2) g_ip = -1; else if (!r) g_ip = 1; return; }
     if (g_ip == 1) {
         if (g_ic != 2 || !g_ic_tex) return;
-        ip_fill_single();
-        int n = g_ip_pinned;                /* pin +1 at u16 [grc+0x46] BEFORE any game code can see the grc (unchanged) */
-        for (; n < ip_npics(); n++, g_ip_pinned = n) {
-            uint64_t g = g_fic_tex[n]; uint16_t rc = 0;
-            if (!g) continue;
-            if (n == 0) { uint64_t p0 = 0; phys_rw(g_base + IP_PINNED, &p0, 8, 0); if (p0 == g) continue; }
-            if (rc_rd(g + 0x46, &rc, 2)) return;
+        uint64_t pinned = 0; uint16_t rc = 0;   /* pin +1 at u16 [grc+0x46] BEFORE any game code can see the grc */
+        phys_rw(g_base + IP_PINNED, &pinned, 8, 0);
+        if (pinned != g_ic_tex) {
+            if (rc_rd(g_ic_tex + 0x46, &rc, 2)) return;
             uint16_t rc1 = (uint16_t)(rc + 1);
-            if (rc_wr(g + 0x46, &rc1, 2)) { lg("Radio icon: pin failed: The Vault icon stays"); g_ip = -1; return; }
-            if (n == 0) phys_rw(g_base + IP_PINNED, &g, 8, 1);
-            lg("Radio icon: folder %d texture %llx refcount %u -> %u (pinned)", n, (unsigned long long)g, rc, rc1);
+            if (rc_wr(g_ic_tex + 0x46, &rc1, 2)) { lg("Radio icon: pin failed: The Vault icon stays"); g_ip = -1; return; }
+            phys_rw(g_base + IP_PINNED, &g_ic_tex, 8, 1);
+            lg("Radio icon: texture %llx refcount %u -> %u (pinned)", (unsigned long long)g_ic_tex, rc, rc1);
         }
-        for (int k = 0; k < ip_npics(); k++) {                       /* entries: written once, before ip_cur points at them */
-            if (!g_fic_tex[k]) continue;
-            if (!ip_alive_k(k)) { g_ip = -1; return; }
-            uint64_t e[3] = { g_fic_tex[k], g_fic_img[k], g_fic_ui[k] };
-            if (phys_rw(g_base + IP_ENT(k), e, sizeof e, 1)) return;
-        }
-        ip_publish(); g_ip = 2;
-        lg("Radio icon: %d picture(s) ready, folder %d's given to the image hook (validator in the cave)", ip_npics(), g_fold);
+        if (!ip_alive()) { g_ip = -1; return; }
+        uint64_t ent[3] = { g_ic_tex, g_ic_img, g_ic_ui }, at = g_base + IP_ENT(0);   /* written before IP_CUR points at it */
+        if (phys_rw(at, ent, sizeof ent, 1)) return;
+        phys_rw(g_base + IP_CUR, &at, 8, 1); g_ip = 2;   /* ONE 8-byte store: the cave sees no picture or the whole entry */
+        lg("Radio icon: picture ready, given to the image hook (validator in the cave)");
+        if (g_ip_px != g_fold) ip_folder_changed();   /* L3 while it was made, or an earlier payload's picture */
         return;
     }
     uint64_t e = 0;                         /* g_ip == 2: the cave already refuses a dropped picture; we only rebuild */
     if (phys_rw(g_base + IP_CUR, &e, 8, 0) || !e) return;
-    int k = (int)((e - g_base - IP_ENT(0)) / 0x18);
-    if (k < 0 || k >= FIC_MAX || !ip_alive_k(k)) { ip_rebuild(); return; }
+    if (e != g_base + IP_ENT(0) || !ip_alive()) { ip_rebuild(); return; }
     if (now_ms() - t_log > 30000) {
         uint32_t c[4] = {0}; uint64_t last = 0; uint16_t rc = 0;
-        t_log = now_ms(); phys_rw(g_base + IP_SEEN, c, 16, 0); phys_rw(g_base + IP_LAST, &last, 8, 0); rc_rd(g_fic_tex[k] + 0x46, &rc, 2);
+        t_log = now_ms(); phys_rw(g_base + IP_SEEN, c, 16, 0); phys_rw(g_base + IP_LAST, &last, 8, 0); rc_rd(g_ic_tex + 0x46, &rc, 2);
         lg("Radio icon: images for Custom %u (ours %u, refused %u), all icon images %u, last key %llx, our refcount %u",
            c[0], c[1], c[3], c[2], (unsigned long long)last, rc);
     }
@@ -3829,9 +3770,8 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int steering_seen = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); g_tpfov_last = g_tpfov_file = -1; g_uw_last = -1; g_dm = g_dm_row = -1; memset(&g_nc, 0, sizeof g_nc); g_nc_ready = 0; g_nc_off = 0; g_hz_state = 0; g_hz_nre = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_ui = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fold = 0;
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
-    g_ic_wait = 0; g_ic_retries = 0;
     lv_reset(); memset(&g_sw, 0, sizeof g_sw); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset(); g_rf_nundo = 0;
