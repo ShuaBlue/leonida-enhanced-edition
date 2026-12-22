@@ -1,51 +1,65 @@
 ; Menu Music row, Radio (own memory block 0xE824000): the radio the player had on plays on in the pause menu and on the
-; map. The game pauses radio tracks (audio timer 2) and radio emitters (timer 3) there; with these three hooks it does
-; not, but only while the player's own radio plays. With the radio off everything pauses as in the game.
+; map. The game pauses two things a station needs there: its tracks (audio timer 2), and the sounds that carry it from
+; its mixer channel to the speakers (timer 0, with the world's sounds). With these four hooks the tracks run on while
+; the player's own radio plays, and of the sounds on timer 0 only the player's own station. The world, other cars'
+; radios and the score (timer 3) stay paused, and with the radio off everything pauses as in the game.
 ;
 ; HEARD: set to HOLD each time the radio update sees the player's emitter playing with a level above 0 (read before the
 ; menu fade), counted down once per audio update: 0 a few frames after the radio went off. The game's own state for this
 ; (radio +0xF90) cannot be used: it is 0 in the menu.
 ; MENU: 1 if the game's last timer 3 test saw a pause menu or the map open.
-; Both are only written here (vipatch.c mm_set zeroes them before the hooks go in).
+; KEEP: the player's own station sounds, 3 pointers. Only compared, never read through: a stale one is harmless.
+; All are only written here (vipatch.c mm_set zeroes them before the hooks go in).
 BITS 64
 %define CAVE  0xE824000
-%define HEARD 0xE824100
-%define MENU  0xE824101
+%define HEARD 0xE824200
+%define MENU  0xE824201
+%define KEEP  0xE824208
 %define HOLD  8
 ORG CAVE
 %define R(a) [rel $$ + ((a) - CAVE)]
 
-; Radio update, 0x65B857E (9 B, vmulss xmm1, xmm0, [r15+0xFD4]): level of the player's playing emitter in xmm0, times
-; the frontend fade. Not counted while a script has the flag FrontendRadioDisabled (counter 0xD66BBB8) set: the radio is
-; then only a sound in the world. eax and the flags are free: the game loads rax and tests it next.
+; Radio update, 0x65B857E (9 B, vmulss xmm1, xmm0, [r15+0xFD4]): level of the player's playing emitter (rax) in xmm0,
+; times the frontend fade. Not counted while a script has the flag FrontendRadioDisabled (counter 0xD66BBB8) set: the
+; radio is then only a sound in the world. The volatile registers but xmm0 and xmm1 are free: the other way to
+; 0x65B84E4 comes out of a call. The handle lookup 0x11C9340 (edi, esi -> rax or 0) changes only ecx, edx and esi.
     vmulss xmm1, xmm0, [r15 + 0xFD4]
-    vmovd eax, xmm0
-    test eax, eax
+    vmovd ecx, xmm0
+    test ecx, ecx
     jle .silent                   ; 0 or negative
     cmp dword R(0xD66BBB8), 0
     jg .silent
+    lea r8, [rax + 0x340]         ; left and right together
+    call .sound
+    mov R(KEEP), rax
+    add r8, 0x30                  ; +0x370, +0x378: left and right of an emitter that plays without a place in the world
+    call .sound
+    mov R(KEEP + 8), rax
+    add r8, 8
+    call .sound
+    mov R(KEEP + 16), rax
     mov byte R(HEARD), HOLD
 .silent:
     jmp 0x65B8587
+.sound:                           ; the sound of the handle {u32 id, u16 slot} at r8
+    mov edi, [r8]
+    movzx esi, word [r8 + 4]
+    jmp 0x11C9340
 
-; Timer 3 test 0x1899620, at 0x18998BF (7 B, cmp byte [0xE6B5E20], 0). bl bit 0: a pause menu is open, r11b: the map
-; is. eax is free (al is loaded next), ecx is not.
-    times 0x40 - ($ - $$) int3
+; Timer 3 test 0x1899620, at 0x18998BF (7 B, cmp byte [0xE6B5E20], 0): only noted here, its answer stays the game's.
+; bl bit 0: a pause menu is open, r11b: the map is. eax is free (al is loaded next), ecx is not.
+    times 0x80 - ($ - $$) int3
     mov eax, ebx
     or eax, r11d
     and al, 1
     mov byte R(MENU), al
-    jz .game
-    cmp byte R(HEARD), 0
-    jne 0x18998E8                 ; as with no menu open: only the last test (photo mode) is left
-.game:
     cmp byte R(0xE6B5E20), 0
     jmp 0x18998C6                 ; its jne takes these flags
 
 ; Audio update, 0x6596E50 (5 B, mov esi, 1): esi is the paused state timer 2 gets if one of the two pause bytes the
 ; menu can set is set. The game calls functions right before this, so the volatile registers are free and the stack is
 ; aligned. 0xE3A8A0 (a pause menu is open) is called by this function itself further down; the map comes from MENU.
-    times 0x80 - ($ - $$) int3
+    times 0xC0 - ($ - $$) int3
     cmp byte R(HEARD), 0
     je .paused
     dec byte R(HEARD)
@@ -53,10 +67,38 @@ ORG CAVE
     or al, R(MENU)
     jz .paused
     mov rax, R(0xD61BA08)
-    cmp dword [rax], 2            ; photo mode: timer 3 pauses, so this one too
+    cmp dword [rax], 2            ; photo mode is not the menu: paused as in the game
     je .paused
     movzx esi, byte R(0xE6B5E21)  ; what the game uses when neither byte is set: this one always pauses
     jmp 0x6596E55
 .paused:
     mov esi, 1
     jmp 0x6596E55
+
+; Sound update 0x6CE020, at 0x6CE164 (5 B, movzx eax, byte [rdi+rcx+0x20]): the paused state of the timer of the sound
+; r11, timer n at rdi + n * 0x20 + 8, rcx = n * 0x20. A paused sound is not updated, and on the first paused update the
+; game calls its Pause, which stops its mixer source. The player's own sounds go with timer 2, their station's clock.
+; eax and the flags are free (both are set next), r14 is where the game sets it on its way to that call.
+    times 0x100 - ($ - $$) int3
+    movzx eax, byte [rdi + rcx + 0x20]
+    test al, al
+    jz .back
+    cmp r11, R(KEEP)
+    je .own
+    cmp r11, R(KEEP + 8)
+    je .own
+    cmp r11, R(KEEP + 16)
+    jne .back
+.own:
+    cmp byte R(HEARD), 0
+    je .stop
+    cmp byte R(MENU), 0
+    je .stop
+    cmp byte [rdi + 2 * 0x20 + 0x20], 0
+    jne .stop
+    xor eax, eax
+.back:
+    jmp 0x6CE169
+.stop:                            ; the radio stopped with the menu open: this may not be the first paused update, and a
+    lea r14, [rdi + rcx + 8]      ; second Pause does nothing
+    jmp 0x6D0E09

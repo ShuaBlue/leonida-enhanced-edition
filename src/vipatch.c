@@ -3346,17 +3346,17 @@ static int rfr_set(int v) {
 }
 /* Menu Music row: 0 the game's, 1 off (gMM), 2 the radio plays on (gMM and the hooks gMR) */
 #define MR_N (int)(sizeof gMR / sizeof gMR[0])
-#define MR_S 0xE824100u                                /* asm/menu_radio.asm: u8 HEARD, u8 MENU */
+#define MR_S 0xE824200u                                /* asm/menu_radio.asm: u8 HEARD, u8 MENU, 3 pointers KEEP */
 static int mm_get(void) {
     int off = live_get("Menu music off"), radio = live_get("Menu music radio");
     return off < 0 || radio < 0 || (radio && !off) ? -1 : off + radio;
 }
 static int mm_set(int v) {
-    uint16_t none = 0;
+    static const uint8_t none[0x20];
     if (mm_get() < 0) return -1;
     if (v < 2) return live_write(gMR, MR_N, 0) || live_set("Menu music off", v) ? -1 : 0;
     /* Off first: never the radio over the menu's own music, and a payload stopped in between leaves a plain Off */
-    if (live_set("Menu music off", 1) || phys_rw(g_base + MR_S, &none, sizeof none, 1)) return -1;
+    if (live_set("Menu music off", 1) || phys_rw(g_base + MR_S, (void *)none, sizeof none, 1)) return -1;
     return live_write(gMR, MR_N, 1);
 }
 
