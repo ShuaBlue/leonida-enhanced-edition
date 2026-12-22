@@ -9,7 +9,6 @@
 #
 # zone | start     | end (excl.) | owner                  | excl     | note
 text   | 0x8EC92E0 | 0x8EC9380   | First person           |          | camera switch
-text   | 0x8EC9400 | 0x8EC9580   | Unlock hidden settings |          | names, requests, lookup
 text   | 0x8ECA220 | 0x8ECA26C   | Ultrawide 21:9         | uw       |
 text   | 0x8ECA220 | 0x8ECA26C   | Ultrawide 32:9         | uw       |
 text   | 0x8ECA270 | 0x8ECA39E   | FOV                    |          | third person
@@ -19,7 +18,6 @@ text   | 0x8ECAB60 | 0x8ECABBA   | No criminal profile    |          | set, load
 text   | 0x8ECAE70 | 0x8ECAFE0   | Custom radio           |          | wheel icon
 text   | 0x8ECB700 | 0x8ECB744   | Custom radio           |          | off
 text   | 0x8ECB780 | 0x8ECB880   | Custom radio           |          | skip
-text   | 0x8ECB880 | 0x8ECB992   | Unlock hidden settings |          | names, row lookup
 text   | 0x8ECBF00 | 0x8ECBF5A   | No Bloom               |          |
 text   | 0x8ECBFA8 | 0x8ECBFF8   | FOV                    |          | first person
 #
@@ -69,7 +67,8 @@ own    | 0xE813000 | 0xE813200   | No clothing            |          | state (un
 own    | 0xE818000 | 0xE8183D0   | Freecam                |          | pad and camera hooks
 own    | 0xE818400 | 0xE818600   | World rows             |          | weather and clock requests
 own    | 0xE818600 | 0xE818640   | World rows             |          | request state
-own    | 0xE824000 | 0xE8240C0   | Menu music radio       |          | three hooks
 own    | 0xE818640 | 0xE818644   | Water sun fix          |          | shaders may be patched
+own    | 0xE818800 | 0xE818980   | Unlock hidden settings |          | tab code: labels, rows, row lookup
+own    | 0xE824000 | 0xE8240C0   | Menu music radio       |          | three hooks
 own    | 0xE824100 | 0xE824102   | Menu music radio       |          | state: player's radio heard, menu open
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks

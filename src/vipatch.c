@@ -1556,8 +1556,8 @@ static void rc_ui_entry(uint64_t obj, uint32_t tpl_hash) {
 #define CAP_CAVE  0xE802300u     /* own memory block */
 #define CAP_RES   0xE6E3180u
 #define CAP_SITE  0x1E19C40u
-static const char CAP_HEX[] = "81fe864409fd7405e973956cfa4883ec08e8900000004883c408ff05680eeeff488905590eeeff4885c07479515231c9488b140850488d05540eeeff488914085883c10883f93072e7488b1031c950488b040a52488d15650eeeff4889040a5a5883c10883f94072e5488d0da01ab1fb483908752e488b50084885d2742531c9803c0a00741dffc183f90772f3c7024375737466c742046f6dc6420600ff05e90deeff5a59c3554889e541574156e9957861f3";
-static const uint8_t CAP_SITE_PAY[8] = { 0xe9, 0x3b, 0x1c, 0x0b, 0x07, 0x90, 0x90, 0x90 };   /* payload names jump */
+static const char CAP_HEX[] = "81fe864409fd7405e9f36401004883ec08e8900000004883c408ff05680eeeff488905590eeeff4885c07479515231c9488b140850488d05540eeeff488914085883c10883f93072e7488b1031c950488b040a52488d15650eeeff4889040a5a5883c10883f94072e5488d0da01ab1fb483908752e488b50084885d2742531c9803c0a00741dffc183f90772f3c7024375737466c742046f6dc6420600ff05e90deeff5a59c3554889e541574156e9957861f3";
+static const uint8_t CAP_SITE_PAY[8] = { 0xe9, 0xbb, 0xeb, 0x9f, 0x0c, 0x90, 0x90, 0x90 };   /* payload names jump */
 static const uint8_t CAP_SITE_NEW[8] = { 0xe9, 0xbb, 0x86, 0x9e, 0x0c, 0x90, 0x90, 0x90 };   /* site -> CAP_CAVE */
 static int g_rc_cap;                          /* 0 off, 1 waiting for the wheel, 2 done */
 static int rc_cap_reuse(void);

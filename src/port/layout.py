@@ -50,6 +50,11 @@ def move(rva):
         return 0xE6E1F00 + rva - 0xE7C5600
     if 0xE7C6000 <= rva < 0xE7C8000:
         return rva - 0xE4000
+    # The tab's code, in the eboot's text tail in 1.2.0, is in the own block, where no other mod writes.
+    if 0x8F6954C <= rva < 0x8F6957D:
+        return 0xE818940 + rva - 0x8F6954C
+    if 0x8F6B880 <= rva < 0x8F6B992:
+        return 0xE818800 + rva - 0x8F6B880
     if 0x8F692DC <= rva < 0x8F6C000:
         return rva - 0xA0000
     raise ValueError(f"unexpected tab address {rva:#x}")

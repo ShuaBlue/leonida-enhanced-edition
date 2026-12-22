@@ -6,7 +6,7 @@ layout.py relocates the v1.2.0 tab data and then calls extend() here; --verify c
 * the label area at LABELS (lookup list, text objects, their shared vtable, strings) is built again from the 1.2.0
   labels still in use plus the new ones, with the 1.2.0 texts unchanged; it grows past the old 0xE808000 end;
 * the row list leaves the BSS tail (0xE6E32C0, 24 slots) for ROW_LIST in the own block, and the row-add cave's
-  `lea rbx` (patches.h line 0x8ECB954) points there;
+  `lea rbx` (patches.h line 0xE8188D4) points there;
 * two 1.2.0 rows change section (Radio Volume to Radio, Skip Intro Logos to System), and the seven Gyro rows get
   one description each instead of a shared one (RETEXT);
 * the new rows' title records (TITLES), row objects (OBJECTS) and u32 values (BSS slots from 23) are added.
@@ -25,7 +25,7 @@ LABELS = 0xE806400                # label area start (the lookup cave reads the 
 TITLES = 0xE80A000                # new title records, 80 bytes each, after the labels and row objects
 ROW_LIST = 0xE805C00              # new row list: in the free gap 0xE805BD0..0xE806040
 VALUES = 0xE6E3D00                # u32 row values, slot n at VALUES + 4 n (slots 4, 21 and 22 are the inert rows')
-ROW_CAVE = 0x8ECB954              # row-add cave: `lea rbx, [rip + d]` at +6, d at +9
+ROW_CAVE = 0xE8188D4              # row-add cave: `lea rbx, [rip + d]` at +6, d at +9
 TAB_END = 0xE80B000               # end of the tab's own-block reservation (caves.map, TAB_HI in vipatch.c)
 OLD_LIST = 0xE6E32C0              # the 1.2.0 row list in the BSS tail, replaced by ROW_LIST
 OLD_LABELS = (0xE806400, 0xE806800, 0xE806C00, 0xE807000, 0xE807400, 0xE807800)
