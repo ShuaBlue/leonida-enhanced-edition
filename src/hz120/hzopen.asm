@@ -4,7 +4,7 @@
 ; Entered via the PLT `jmp [GOT]`: rsp = 8 mod 16, the game's arguments untouched.
 BITS 64
 %ifndef CAVE
-%define CAVE 0x8ECBE00
+%define CAVE 0x8ECA400
 %endif
 ORG CAVE
 %define B(a) [rel $$ + ((a) - CAVE)]

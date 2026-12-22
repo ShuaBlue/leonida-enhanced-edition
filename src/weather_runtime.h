@@ -11,6 +11,9 @@
 #endif
 
 static int64_t wf_latest_save(void);
+static int wr_owned(void);      /* world_rows.h: the type the Weather row pinned, -1 none */
+static int wr_active(void);     /* the Weather row is set */
+static int sn_active(void);     /* the Season row decides the season */
 static int g_wf_logged;
 static int64_t g_wf_at;
 static struct wf_state g_wf;
@@ -114,6 +117,7 @@ static int wf_sample_read(struct wf_sample *w) {
         cf_prd(NULL, table, sets, sizeof sets)) return -1;
     w->step = wf_step(&w->flags);
     if (!wf_valid(w)) return -1;
+    if (w->pin >= 0 && w->pin == wr_owned()) w->pin = -1;   /* the player's own pin: never a script's leftover */
     int found = 0;
     for (unsigned i = 0; i < n; ++i) {
         struct wf_cycle cycles[8];
@@ -140,8 +144,10 @@ static int wf_sample_read(struct wf_sample *w) {
 }
 
 static void wf_tick(void) {
-    int gi = cfg_index("Weather fix");
-    if (gi < 0 || !g_on[gi] || !g_base || now_ms() < g_wf_at) return;
+    /* The Weather row needs the lock rules too: a lock a mission left would keep the player's pick away for good. */
+    int gi = cfg_index("Weather fix"), fix = gi >= 0 && g_on[gi];
+    if (!fix && !wr_active()) { if (g_wf.have) wf_reset(); return; }
+    if (!g_base || now_ms() < g_wf_at) return;
     g_wf_at = now_ms() + 3000;
     struct wf_sample w, check;
     if (wf_sample_read(&w)) {
@@ -168,6 +174,7 @@ static void wf_tick(void) {
            w.pin, w.target, w.hold, w.offset, WEATHER_OBSERVE ? " (observe only)" : "");
     }
     enum wf_action action = wf_decide(&g_wf, &w, wf_latest_save());
+    if (action == WF_SEASON && (!fix || sn_active())) action = WF_WAIT;
     if (action == WF_WAIT) { g_wf_event = WF_WAIT; return; }
     static const char *const why[] = {"wait", "expired hold", "pin after save", "pin after a day", "story season"};
     if (WEATHER_OBSERVE) {

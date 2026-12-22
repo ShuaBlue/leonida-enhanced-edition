@@ -4,10 +4,10 @@
 ; -1, 0): no game thread is stopped or hijacked (ptrace did that and the next save load never finished, console
 ; 2026-12-02). Every caller-saved register is kept; the original instruction runs last, so the flags are its own.
 ; No red-zone skip: CPad::Update has just called scePadReadState (not a leaf), and the Gyro aim stub on the same site
-; pushes right away too. Must stay <= 128 B (0x8EC9400 = Unlock hidden settings).
+; pushes right away too. Must stay <= 128 B (its reservation in port/caves.map).
 ; nasm -f bin -o ownload.bin ownload.asm
 BITS 64
-%define CAVE   0x8EC9380            ; 128 B gap after First person in port/caves.map
+%define CAVE   0x8ECA500            ; port/caves.map
 %define BACK   0x8389FC9
 %define OWN    0xE800000            ; vipatch.c OWN_RVA
 %define SZ     0x40000              ; vipatch.c OWN_SZ

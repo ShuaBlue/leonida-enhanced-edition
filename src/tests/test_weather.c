@@ -56,6 +56,10 @@ static int cf_pwr(void *ctx, uint64_t a, const void *p, size_t n) {
 static int cfg_index(const char *k) { return !strcmp(k, "Rain fix"); }
 static int64_t now_ms(void) { return timestamp; }
 static int64_t wf_latest_save(void) { return 123; }
+static int own_pin = -1, season_row;
+static int wr_owned(void) { return own_pin; }
+static int wr_active(void) { return own_pin >= 0; }
+static int sn_active(void) { return season_row; }
 static char last_log[512];
 static int log_lines;
 static void lg(const char *fmt, ...) {
@@ -237,6 +241,38 @@ static void live_load(void) {
                            : strstr(last_log, "corrected story season"));
 }
 
+/* The Weather and Season rows: the player's own pin is no leftover, the lock rules run for the row with the fix off,
+   and the season is the row's. */
+static void rows(void) {
+    int before = writes;
+    flags_clear();
+    flag_add(wf_story[1].flag);
+    g_on[0] = 0;
+    own_pin = 37;
+    wf_reset();
+    for (int m = 0; m <= WF_STALE + 60; m += 10)          /* over a day: the row's pin stays */
+        game_tick((struct wf_clock){0,1 + m / 1440,2,2020,m / 60 % 24,m % 60,0,0}, 37, -1, 2);
+    assert(writes == before && g_wf.have);
+    for (int m = 0; m <= WF_STALE + 60 && writes == before; m += 10)   /* a script's: released after a day */
+        game_tick((struct wf_clock){0,1 + m / 1440,3,2020,m / 60 % 24,m % 60,0,0}, 24, -1, 2);
+    assert(writes == before + !WEATHER_OBSERVE);
+    before = writes;
+    wf_reset();                                           /* wrong season: only the fix corrects it, not the row */
+    for (int m = 0; m < 10; m++) game_tick((struct wf_clock){0,1,4,2020,8,m,0,0}, -1, -1, 1);
+    assert(writes == before);
+    g_on[0] = season_row = 1;                             /* and not while the Season row decides */
+    for (int m = 10; m < 20; m++) game_tick((struct wf_clock){0,1,4,2020,8,m,0,0}, -1, -1, 1);
+    assert(writes == before);
+    season_row = 0;
+    for (int m = 20; m < 30; m++) game_tick((struct wf_clock){0,1,4,2020,8,m,0,0}, -1, -1, m < 22 ? 1 : 2);
+    assert(writes == before + !WEATHER_OBSERVE);
+    own_pin = -1;
+    g_on[0] = 0;
+    game_tick((struct wf_clock){0,1,4,2020,9,0,0,0}, -1, -1, 1);
+    assert(!g_wf.have);                                   /* neither: nothing is even read on */
+    g_on[0] = 1;
+}
+
 static void rain(void) {
     writes = 0;
     assert(rf_cloud(0x6c98f28eu, 0.8f) == RF_RAIN_CLOUD);
@@ -320,6 +356,7 @@ int main(void) {
     seasons();
     flag_list();
     live_load();
+    rows();
     rain();
     printf("Weather and rain checks passed (observe = %d)\n", WEATHER_OBSERVE);
     return 0;
