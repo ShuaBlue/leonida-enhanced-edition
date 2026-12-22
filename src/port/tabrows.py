@@ -139,7 +139,7 @@ ROWS = [
      "An explosion close to someone takes arms, legs and the head off.", "world", 0x3D9, 0),
     (50, "vip_menu_music", "Menu Music",
      "What you hear in the pause menu and on the map. 0 = Game: its menu music, 1 = Off, 2 = Radio: your radio plays "
-     "on, silent if it was off (from the next time you open the menu).", "radio", 0x3E4, 2),
+     "on, from the next time you open the menu. Silent if it was off.", "radio", 0x3E4, 2),
     (41, "vip_hidden_settings", "Unlock Hidden Settings",
      "The game's hidden settings and this LEONIDA tab. Off: both are gone from the next game start (Custom Radio on "
      "keeps the tab). To get them back, set Unlock hidden settings=1 in /data/leonida-ee/settings.txt.",

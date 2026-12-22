@@ -15,8 +15,9 @@
 ; that was kept running is not on its first paused update any more, so the game would never pause it: while SWEEP runs,
 ; every paused sound gets its Pause again, which does nothing to a sound that has had it.
 ; PLAY: 1 if the player's own sounds are not to be paused.
-; WAIT: audio updates left in which a pause counts as the menu's, set to LAG while the world runs. The menu may be seen
-; later than the pause, and a sound paused in between would stay silent.
+; WAIT: audio updates left in which a pause counts as the menu's, set to LAG while the world runs or the menu is seen.
+; The menu may be seen later than the pause, or not for a moment between two of its pages, and a sound paused in between
+; would stay silent.
 ; KEEP: the player's own station sounds, 3 pointers. Only compared, never read through: a stale one is harmless.
 ; All are only written here (vipatch.c mm_set zeroes them before the hooks go in).
 BITS 64
@@ -91,6 +92,7 @@ ORG CAVE
     or al, R(0xE6B5E20)
     or al, R(0xE674DB2)
     jnz .menu
+.seen:
     mov byte R(WAIT), LAG
     jmp .play
 .menu:
@@ -99,7 +101,7 @@ ORG CAVE
     je .paused
     call 0xE3A8A0
     or al, R(MENU)
-    jnz .play
+    jnz .seen
     cmp byte R(WAIT), 0
     je .paused
     dec byte R(WAIT)

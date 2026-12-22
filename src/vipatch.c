@@ -3470,10 +3470,10 @@ static int mm_set(int v) {
     static const uint8_t none[0x20];
     if (mm_get() < 0) return -1;
     if (v < 2) {
-        /* the sound update's hook (the last line) goes a moment later: audio timer 2 is the game's again, and in an open
-           menu the hook then pauses the station sound it kept from it, which the game itself would not do any more */
+        /* the sound update's hook (the last line) goes a moment later: with PLAY at 0 it gives the station sound it kept
+           in an open menu its Pause, which the game itself would not do any more. SWEEP to 0: nothing counts it down now */
         if (live_get("Menu music radio")) {
-            if (live_write(gMR, MR_N - 1, 0)) return -1;
+            if (live_write(gMR, MR_N - 1, 0) || phys_rw(g_base + MR_S + 2, (void *)none, 2, 1)) return -1;   /* SWEEP, PLAY */
             usleep(200000);
         }
         return live_write(gMR, MR_N, 0) || live_set("Menu music off", v) ? -1 : 0;
