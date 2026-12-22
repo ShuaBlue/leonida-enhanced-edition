@@ -4,8 +4,9 @@
  *
  * An outfit request is a record of the pool REQS: capture() fills it from what the ped wears (2 = everything, 0 = the
  * body only), commit() loads it and dresses the ped when it is ready. The game owns a request from then on and may drop it, so
- * the way back is never a request: who[n].list holds the clothes each character wore last, the payload keeps it on disk
- * (vipatch.c nc_tick), and nothing comes off before it is stored. It outlives a failed load, a new ped and a new game.
+ * the way back is never a request: who[n].list holds the clothes as they were when the player took them off. It is written
+ * only then, the payload keeps it on disk (vipatch.c nc_tick), and nothing comes off before it is stored. Whether someone is
+ * undressed is a stored flag as well: our press sets it, and it goes when the game puts an outfit on.
  * Three hooks (stub.asm): the pad manager (pad), the lock call of native PLAYER_PED_ID (tick: script thread, script
  * lock held) and the function that puts a finished request on a ped (guard).
  */
@@ -38,22 +39,22 @@ enum { L2 = 1, R3 = 0x400, UP = 0x1000, UP_BIT = 12 };           /* pad +0x30 */
 enum { UI_WHEEL_OR_PAUSE = 0x0C };
 enum { EVERYTHING = 2, BODY = 0 };
 enum { KIND_OURS = 2, KIND_SCRIPT = 6 };                         /* request +0x60 */
-enum { PRESS_FRAMES = 30, STORY_FRAMES = 180, SETTLE_FRAMES = 120, LOAD_FRAMES = 900, SAMPLE_CALLS = 64 };
+enum { PRESS_FRAMES = 30, STORY_FRAMES = 180, STORE_FRAMES = 600, LOAD_FRAMES = 900, SETTLE_FRAMES = 600, SAMPLE_CALLS = 64 };
 enum { PIECES = 40, WORN_MAX = 32 };
-enum { NOT_NOW = 0, READY = 1, NOTHING_KEPT = 2 };
+enum { NOT_NOW = 0, READY = 1, NOTHING_KEPT = 2, TOO_MANY = 3 };   /* what a press would do now */
+enum { STORING = 1, TAKING_OFF = 2, PUTTING_ON = 3 };             /* what an accepted press is at */
 #define NO_REQUEST 0xFFFFu
 #define TAG_LEFT_OUT 0x16962B54u                                 /* slots the game itself leaves out of a capture */
 
 struct who {
     volatile u32 version, stored;                                /* +00 +04 list: odd while it changes; the one on disk */
     u32 count;                                                   /* +08 pieces in the list */
-    u32 least;                                                   /* +0C clothes undressing leaves on: fewest seen (stored) */
-    u32 ped;                                                     /* +10 the ped the fields below are about */
-    u32 dressed;                                                 /* +14 1 = the list follows what the ped wears */
-    u32 bare;                                                    /* +18 1 = undressed, with clothes to put on */
-    u32 kept_off;                                                /* +1C 1 = undressed by us: scripts do not dress the ped */
-    u32 frame;                                                   /* +20 when */
-    u32 script;                                                  /* +24 signature of the outfit scripts put on right after */
+    u32 undressed;                                               /* +0C 1 = by our press, nothing put on since (stored) */
+    u32 left;                                                    /* +10 garments on at the last look while undressed (stored) */
+    u32 ped;                                                     /* +14 the ped it was done to, 0 once asked to dress: guard */
+    u32 script;                                                  /* +18 signature of the outfit scripts put on right after */
+    u32 outfit;                                                  /* +1C ped a script outfit went on since */
+    u32 pad[2];
     struct piece list[PIECES];                                   /* +28 */
 };
 struct state {                                                   /* zero in a new game */
@@ -61,26 +62,31 @@ struct state {                                                   /* zero in a ne
     u32 held;                                                    /* +04 buttons in the last frame */
     u32 hide;                                                    /* +08 1 = D-pad Up is hidden from the game until released */
     volatile u32 pressed, handled, pressed_at;                   /* +0C +10 +14 */
-    u32 undressed, dressed, refused;                             /* +18 +1C +20 counters */
+    u32 undressed, dressed;                                      /* +18 +1C seen done */
+    u32 off_failed;                                              /* +20 accepted presses that took nothing off */
     u32 blocked, let_through;                                    /* +24 +28 script outfits while undressed */
     volatile u32 ready, ticked;                                  /* +2C what a press would do now, +30 frame of the last call */
     u32 calls;                                                   /* +34 */
     u32 clothes, worn;                                           /* +38 +3C last look at the player: clothes, all items */
     volatile u32 loaded;                                         /* +40 the payload has put the stored lists in */
-    volatile u32 empty;                                          /* +44 presses with nothing to put back on */
+    volatile u32 empty;                                          /* +44 presses not used because of `why` */
     u32 flight, flight_at;                                       /* +48 +4C our request the game still works on, since */
     u32 committing, early;                                       /* +50 +54 request inside commit(), its callback came already */
-    u32 failed;                                                  /* +58 loads that failed */
+    u32 on_failed;                                               /* +58 accepted presses that did not dress */
     u32 blocked_late;                                            /* +5C script outfits kept off after the first seconds */
-    u32 landed;                                                  /* +60 frame a request of ours was through */
-    u32 pad[7];
+    u32 landed;                                                  /* +60 frame the clothes were seen off */
+    volatile u32 why;                                            /* +64 NOTHING_KEPT or TOO_MANY */
+    volatile u32 doing;                                          /* +68 STORING, TAKING_OFF, PUTTING_ON, 0 = nothing */
+    u32 n, ped, since;                                           /* +6C +70 +74 to whom, frame of its last step */
+    u32 had, had_listed;                                         /* +78 +7C garments, listed_on before it */
     struct { u32 category, item, body; } items[WORN_MAX];        /* +80 what the last look found */
     struct who who[2];                                           /* +200 Jason, +408 Lucia */
+    u32 garments, listed_on, lost, end;                          /* +610 +614 last look, +618 the load of `flight` failed */
 };
 _Static_assert(__builtin_offsetof(struct who, list) == 0x28 && sizeof(struct who) == 0x208 &&
-               __builtin_offsetof(struct state, loaded) == 0x40 && __builtin_offsetof(struct state, blocked_late) == 0x5C &&
+               __builtin_offsetof(struct state, loaded) == 0x40 && __builtin_offsetof(struct state, doing) == 0x68 &&
                __builtin_offsetof(struct state, items) == 0x80 && __builtin_offsetof(struct state, who) == 0x200 &&
-               sizeof(struct state) == 0x610, "vipatch.c struct ncst and the console tests read these");
+               sizeof(struct state) == 0x620, "vipatch.c struct ncst and the console tests read these");
 GAME struct state S;
 
 /* ---- pad manager update, once per frame after the pads were read and before the game makes button events of them.
@@ -96,7 +102,10 @@ void pad(u8 *p) {
             S.hide = 1;
             S.pressed_at = S.frame;
             S.pressed++;
-        } else if (S.ready == NOTHING_KEPT) S.empty++;
+        } else if (S.ready != NOT_NOW) {
+            S.why = S.ready;
+            S.empty++;
+        }
     }
     if (!S.hide) return;
     AT(p, 0x30, u32) = held & ~UP;                               /* or the phone would open */
@@ -132,7 +141,7 @@ static void ready(void *args) {
 }
 static void failed(void *handle) {
     lock(OUTFIT_LOCK);
-    S.failed++;
+    if (*(u32 *)handle == S.flight) S.lost = 1;
     drop_request(handle);
     unlock(OUTFIT_LOCK);
 }
@@ -151,10 +160,10 @@ static int put_on(u8 *ped, u32 h) {                              /* 1 = the game
     if (S.early) dress(args);
     return 1;
 }
-static int in_flight(void) {                                     /* +0x7C: set by commit(), cleared when the ped has it or the load failed */
+static int in_flight(void) {                                     /* +0x7C: set by commit(), cleared once handed to the ped or the load failed */
     u8 *r = S.flight ? request(S.flight) : 0;
     if (r && AT(r, 0x7C, u8) && S.frame - S.flight_at < LOAD_FRAMES) return 1;
-    if (S.flight) S.landed = S.frame;
+    if (S.flight) S.since = S.frame;
     S.flight = 0;
     return 0;
 }
@@ -178,25 +187,36 @@ static u32 stays(u8 *outfit, int n, u8 *item) {
     if (n == 1 && body != 1) body = 0;
     return !body && (is_hair(category) || left_out(outfit, item)) ? 0x100 : body;
 }
-static u32 look(u8 *outfit, int n) {                             /* fills S.items, returns the number of clothes */
-    u32 clothes = 0, count = AT(outfit, 0x160, u32);
-    for (u32 i = 0; i < count; i++) {
-        u8 **w = worn(outfit, i);
-        u32 body = stays(outfit, n, w[0]);
-        clothes += !body;
-        if (i < WORN_MAX) { S.items[i].category = AT(w[0], 0x54, u32); S.items[i].item = AT(w[1], 0, u32); S.items[i].body = body; }
-    }
-    S.worn = count;
-    return S.clothes = clothes;
+/* What the game adds and takes away by itself (a helmet on a motorbike, a holster, a bag) does not make anyone dressed. The first
+   five names are compared with item categories in the game's code, holsters and masks are guessed. */
+static int is_accessory(u32 category) {                          /* joaat: backpacks, gloves, headphones, headwear, helmets, .. */
+    return category == 0xA0D27180 || category == 0xEABE0032 || category == 0xBCC9A791 || category == 0xF9AD1A06 ||
+           category == 0x119F1244 || category == 0x926E2995 || category == 0x7505EF42;
 }
-static void remember(u8 *outfit, int n, u32 clothes) {           /* the clothes the ped has on -> the list, if they changed */
+static u32 listed(struct who *w, struct item *it) {
+    for (u32 i = 0; i < w->count; i++)
+        if (w->list[i].hash == it->hash && w->list[i].variation == it->variation) return 1;
+    return 0;
+}
+static void look(u8 *outfit, int n) {
+    S.clothes = S.garments = S.listed_on = 0;
+    S.worn = AT(outfit, 0x160, u32);
+    for (u32 i = 0; i < S.worn; i++) {
+        u8 **w = worn(outfit, i);
+        u32 category = AT(w[0], 0x54, u32), body = stays(outfit, n, w[0]);
+        S.clothes += !body;
+        S.garments += !body && !is_accessory(category);
+        S.listed_on += listed(&S.who[n], (struct item *)w[1]);
+        if (i < WORN_MAX) { S.items[i].category = category; S.items[i].item = AT(w[1], 0, u32); S.items[i].body = body; }
+    }
+}
+static void remember(u8 *outfit, int n) {                        /* the clothes the ped has on -> the list, if they differ */
     struct who *w = &S.who[n];
-    if (clothes > PIECES) return;
-    int same = w->count == clothes;
+    int same = w->count == S.clothes;
     for (int write = 0; write < 2; write++) {
         u32 k = 0;
         if (write) { if (same) return; w->version++; }
-        for (u32 i = 0; i < AT(outfit, 0x160, u32) && k < clothes; i++) {
+        for (u32 i = 0; i < S.worn && k < S.clothes; i++) {
             u8 **e = worn(outfit, i);
             if (stays(outfit, n, e[0])) continue;
             struct piece p = { AT(e[1], 0, u32), AT(e[1], 4, u32), AT(e[1], 0x10, u32) }, *at = &w->list[k++];
@@ -212,23 +232,7 @@ static int who_is(u8 *ped) {                                     /* model hash: 
     u64 hash = model ? AT(model, 0x60, u64) : 0;
     return hash == 0xFBF1DAE41545B75Dull ? 0 : hash == 0x6B13B6B43F959856ull ? 1 : -1;
 }
-/* Dressed = at least half of the listed clothes are on, not counting what undressing leaves on. Only then the list follows
-   what the ped wears: a holster the game adds to an undressed player, or an undressed save, never replaces it. */
-static void judge(u8 *ped, u8 *outfit, int n, u32 clothes) {
-    struct who *w = &S.who[n];
-    u32 ref = ref_of(ped);
-    if (w->ped != ref) { w->ped = ref; w->kept_off = 0; w->frame = S.frame - SETTLE_FRAMES; }   /* a load, a character switch */
-    if (in_flight()) return;
-    int settling = w->kept_off && S.frame - w->frame < SETTLE_FRAMES;
-    if (w->kept_off && clothes < w->least) w->least = clothes;
-    u32 base = w->least < w->count ? w->least : 0;               /* not below: nothing came off, undressing failed */
-    w->dressed = !settling && clothes > base && clothes >= base + (w->count - base + 1) / 2;
-    if (w->dressed) { w->kept_off = 0; remember(outfit, n, clothes); }
-    w->bare = !w->dressed && w->count;
-}
-
-static int undress(u8 *ped, u8 *outfit, int n, u32 clothes) {
-    struct who *w = &S.who[n];
+static int undress(u8 *ped, u8 *outfit, int n) {                 /* the body and the hair, nothing else */
     u32 bare = captured(ped, BODY);
     if (!bare) return 0;
     if (n == 1)
@@ -241,13 +245,7 @@ static int undress(u8 *ped, u8 *outfit, int n, u32 clothes) {
         u8 **e = worn(outfit, i);
         if (is_hair(AT(e[0], 0x54, u32)) && !left_out(outfit, e[0])) item_add((struct item *)e[1], bare, 0, 0);
     }
-    if (!put_on(ped, bare)) return 0;
-    w->dressed = w->script = 0;
-    w->least = clothes;
-    w->kept_off = w->bare = 1;
-    w->frame = S.frame;
-    S.undressed++;
-    return 1;
+    return put_on(ped, bare);
 }
 static int dress_again(u8 *ped, u8 *outfit, int n) {             /* the ped as it is, plus the clothes in the list */
     struct who *w = &S.who[n];
@@ -258,10 +256,61 @@ static int dress_again(u8 *ped, u8 *outfit, int n) {             /* the ped as i
         struct piece *p = &w->list[i];
         capture_item(&h, body_of(outfit), p->group, p->hash, p->variation, groups_done, 0, 0);
     }
-    if (!put_on(ped, h)) return 0;
-    w->kept_off = 0;                                             /* bare and the list stay until the clothes are seen on */
-    S.dressed++;
-    return 1;
+    return put_on(ped, h);
+}
+
+/* ---- an accepted press, from the store to the clothes being seen off or on. It ends in exactly one of the four counters,
+   and the payload tells the player about the two bad ones. */
+static void give_up(void) {
+    if (S.doing == PUTTING_ON) S.on_failed++; else S.off_failed++;
+    S.doing = 0;
+}
+static void begin(u32 doing) {
+    S.doing = doing;
+    S.had = S.garments;
+    S.had_listed = S.listed_on;
+    S.lost = 0;
+    S.since = S.frame;
+}
+static void step(u8 *ped, u8 *outfit, int n) {
+    struct who *w = &S.who[n];
+    if (S.doing == STORING) {
+        if (!S.garments || S.clothes > PIECES || S.frame - S.since > STORE_FRAMES) { give_up(); return; }
+        remember(outfit, n);
+        if (w->stored != w->version) return;                     /* nothing comes off before the list is on disk */
+        begin(TAKING_OFF);
+        w->undressed = 1;
+        w->ped = S.ped;
+        w->script = w->outfit = 0;
+        if (undress(ped, outfit, n)) return;
+    } else {
+        if (!S.doing || in_flight()) return;
+        /* the game may apply a finished request later than it frees it (queue 0xB054420): only what the ped wears counts */
+        if (S.doing == TAKING_OFF && S.garments < S.had) {
+            w->left = S.garments;
+            S.landed = S.frame;
+            S.undressed++;
+            S.doing = 0;
+            return;
+        }
+        if (S.doing == PUTTING_ON && (S.garments > S.had || S.listed_on > S.had_listed)) {
+            w->undressed = 0;
+            S.dressed++;
+            S.doing = 0;
+            return;
+        }
+        if (!S.lost && S.frame - S.since <= SETTLE_FRAMES) return;
+    }
+    if (S.doing == TAKING_OFF) w->undressed = 0;                 /* the clothes are still on */
+    give_up();
+}
+/* Undressed ends when an outfit is on: a garment more after a script dressed the ped, two or more at once however they came,
+   or the whole list. A single one more without a script may be something the game added: then the flag stays, and at
+   worst the next press puts the listed clothes on over it. */
+static void judge(struct who *w, u32 ref) {
+    if (S.doing || !w->undressed) return;
+    if (S.garments >= w->left + (w->outfit == ref ? 1 : 2) || S.listed_on == w->count) w->undressed = 0;
+    else w->left = S.garments;
 }
 
 /* ---- instead of the lock call in native PLAYER_PED_ID, which scripts call all the time */
@@ -273,25 +322,34 @@ void tick(void *script_lock) {
     int press = pressed != S.handled;
     if (!press && ++S.calls % SAMPLE_CALLS) return;
     S.handled = pressed;
-    if (press && S.frame - S.pressed_at > PRESS_FRAMES) { S.refused++; return; }   /* no script ran for a while (loading) */
     lock(OUTFIT_LOCK);
     u8 *ped = PLAYER;
-    int n = who_is(ped), done = 0;
+    int n = who_is(ped);
+    u32 ref = n < 0 ? 0 : ref_of(ped), can = NOT_NOW;
     u8 *outfit = n < 0 ? 0 : outfit_of(AT(ped, 0x9C, u32));
-    u32 can = NOT_NOW;
+    if (S.doing && (n != (int)S.n || ref != S.ped)) give_up();   /* a load or a character switch; the flag stays */
     if (outfit) {
         struct who *w = &S.who[n];
-        u32 clothes = look(outfit, n);
-        judge(ped, outfit, n, clothes);
-        int off = w->dressed && w->stored == w->version && clothes <= PIECES;   /* nothing comes off before it is stored */
-        if (!in_flight()) can = w->bare || off ? READY : !w->count && !clothes ? NOTHING_KEPT : NOT_NOW;
-        if (press && can == READY) {
-            done = w->bare ? dress_again(ped, outfit, n) : undress(ped, outfit, n, clothes);
-            if (in_flight()) can = NOT_NOW;
+        look(outfit, n);
+        step(ped, outfit, n);
+        judge(w, ref);
+        int bare = w->undressed || !S.garments;
+        if (!S.doing) can = bare ? w->count ? READY : NOTHING_KEPT : S.clothes <= PIECES ? READY : TOO_MANY;
+        if (press && can == READY && S.frame - S.pressed_at <= PRESS_FRAMES) {   /* else no script ran for a while (loading) */
+            press = 0;
+            can = NOT_NOW;
+            S.n = (u32)n;
+            S.ped = ref;
+            begin(bare ? PUTTING_ON : STORING);
+            if (!bare) step(ped, outfit, n);
+            else {
+                w->ped = 0;                                      /* from now on scripts may dress the ped */
+                if (!dress_again(ped, outfit, n)) give_up();
+            }
         }
     }
     S.ready = can;
-    S.refused += press && !done;
+    S.off_failed += (u32)press;
     unlock(OUTFIT_LOCK);
 }
 
@@ -305,16 +363,21 @@ static u32 signature(u8 *r) {
     return s;
 }
 int guard(u8 *ped, u8 *r) {
-    if (AT(r, 0x60, u8) != KIND_SCRIPT || ped != PLAYER) return 0;
+    if (AT(r, 0x60, u8) != KIND_SCRIPT) return 0;
     int n = who_is(ped);
     if (n < 0) return 0;
     struct who *w = &S.who[n];
-    if (!w->kept_off || w->ped != ref_of(ped)) return 0;
-    u32 s = signature(r);
-    int first = in_flight() || S.frame - S.landed < STORY_FRAMES;
-    if (first) w->script = s;
-    if (s != w->script) { S.let_through++; return 0; }
-    S.blocked++;
-    S.blocked_late += !first;
-    return 1;
+    u32 ref = ref_of(ped), s = signature(r);
+    if (w->undressed && ped == PLAYER && w->ped == ref) {
+        int first = S.doing || S.frame - S.landed < STORY_FRAMES;
+        if (first) w->script = s;
+        if (s == w->script) {
+            S.blocked++;
+            S.blocked_late += !first;
+            return 1;
+        }
+        S.let_through++;
+    }
+    w->outfit = ref;
+    return 0;
 }
