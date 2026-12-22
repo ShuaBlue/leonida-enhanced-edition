@@ -19,13 +19,14 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The gore rows and No clothing (2.1) are checked offline only so far.
+The gore rows, No clothing and the World rows (2.1) are checked offline only
+so far.
 
-The settings tab has a row for every option: 43 rows in eight sections,
-122 label keys. [tabrows.py](tabrows.py) adds 23 rows to the
-relocated 1.2.0 data and gives the seven Gyro rows one description each. The
-World weather and time rows stay excluded. Their 15 donor edits live only in
-[the test data](world_rows.h).
+The settings tab has a row for every option: 46 rows in eight sections,
+128 label keys. [tabrows.py](tabrows.py) adds 26 rows to the
+relocated 1.2.0 data and gives the seven Gyro rows one description each.
+Weather, Time of Day and Season are own rows ([world_rows.h](../world_rows.h)):
+the two game settings their 1.2.0 versions borrowed stay untouched.
 
 The [new memory map](caves.map) covers this build. External mod overlaps
 reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
@@ -75,9 +76,8 @@ so the row count includes repeats. The assembly check compares rebuilt bytes
 with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
-The eight deferred settings that use the shared block, the colour filter and
-Dismemberment have a separate check. Of 160 rows, 24 have file bytes and 136 expect runtime
-storage. For the 15 excluded World rows, 13 compare directly and two check
-zero placeholders for relocated pointers. The ATM and colour filter tests
+The eight deferred settings that use the shared block, the colour filter,
+Dismemberment and the World rows' hook have a separate check. Of 169 rows, 25
+have file bytes and 144 expect runtime storage. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
 extract before relying on these comparisons.

@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include "game_build.h"
 #include "patches.h"
-#include "port/world_rows.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -48,8 +47,6 @@ static size_t check_rows(const struct pline *lines, size_t count, int deferred) 
     return padding;
 }
 
-/* The World controls are reference data only. Two fields are populated
-   by the game's relocations and have zero placeholders in the file. */
 static int uses_shared_data(const struct pline *p) {
     return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC || p == gFC;
 }
@@ -59,32 +56,15 @@ static void check_shared(void) {
     for (size_t i = 0; i < COUNT(GROUPS); ++i) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
-        if (g->l == g_names) {
-            assert(g->n == 115);
-            for (int j = 0; j < g->n; ++j)
-                for (size_t k = 0; k < COUNT(world_rows); ++k)
-                    assert(g->l[j].rva != world_rows[k].rva);
-        }
+        assert(g->l != g_names || g->n == 122);
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
-    reserved += check_rows(gCFS, COUNT(gCFS), 1);
-    total += COUNT(gCFS);
-    reserved += check_rows(gDM, COUNT(gDM), 1);
-    total += COUNT(gDM);
-    assert(total == 160 && reserved == 136);
-    assert(COUNT(world_rows) == 15);
-    for (size_t i = 0; i < COUNT(world_rows); ++i) {
-        struct pline row = world_rows[i];
-        if (row.rva == 0xAAC7E09 || row.rva == 0xAACC336) {
-            assert(row.n == 8);
-            row.orig = "0000000000000000";
-        }
-        assert(check_rows(&row, 1, 0) == 0);
-    }
-    printf("Shared settings, filter and dismemberment: %zu file rows, %zu runtime reservations. "
-           "%zu isolated World rows checked%s\n", total - reserved, reserved, COUNT(world_rows),
-           image ? " with target file" : "");
+    reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1);
+    total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR);
+    assert(total == 169 && reserved == 144);
+    printf("Shared settings, filter, dismemberment and World rows: %zu file rows, %zu runtime reservations%s\n",
+           total - reserved, reserved, image ? " with target file" : "");
 }
 
 static void check_port(void) {
@@ -110,7 +90,7 @@ static void check_port(void) {
         rows += g->n;
     }
     assert(groups == 26 && rows == 132);
-    assert(active + ported(gCFS) + ported(gDM) == COUNT(PORTED));
+    assert(active + ported(gCFS) + ported(gDM) + ported(gWR) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);
     printf("%zu candidate groups, %zu rows, %zu pacing and %zu alternate vignette rows checked\n",

@@ -3270,6 +3270,7 @@ static void cf_tick(void) {
     else g_cf_err = 0;
 }
 #include "weather_runtime.h"
+#include "world_rows.h"
 
 static int64_t wf_latest_save(void) {   /* newest sdimg_SAVEDATASARC* mtime across all users, 0 if none */
     int64_t newest = 0;
@@ -3603,6 +3604,7 @@ static void rows_tick(void) {
     tog_tick();
     uw_tick();
     orow_tick();
+    world_tick();
 }
 /* ------------------------------------------------------------ resident loop */
 /* once a second while the game runs: make the own memory block once the game has finished starting (timecycle modifier
@@ -3763,6 +3765,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     cf_reset();
     rf_reset(); g_rf_nundo = 0;
     wf_reset();
+    world_reset();
     ca_reset();
     g_guard_told = 0;
     for (;;) {

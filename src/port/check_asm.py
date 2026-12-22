@@ -58,6 +58,7 @@ def check_asm(compiled=False):
         ("gV", [0], "asm/fov"),
         ("gV", [1], "asm/fov_fp"),
         ("gFC", [0], "asm/freecam"),
+        ("gWR", [0], "asm/weather_req"),
         ("gNCP", [0], "asm/profile_clamp_set"),
         ("gNCP", [1], "asm/profile_clamp_load"),
         ("gNCP", [2], "asm/profile_lock"),

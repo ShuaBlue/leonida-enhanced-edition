@@ -44,7 +44,7 @@ def joaat(s):
 
 
 # section: (label hash = joaat("vip_sec_<name>"), text, priority). Picture, Camera, Screen and Radio are 1.2.0 labels;
-# World is the 1.2.0 World section's label (left out of the port with its rows, see world_rows.h).
+# World is the 1.2.0 World section's label.
 SECTIONS = {name: (joaat("vip_sec_" + name), text, prio) for name, text, prio in (
     ("performance", "Performance", 10), ("picture", "Picture", 8), ("camera", "Camera", 7), ("screen", "Screen", 6),
     ("world", "World", 5), ("driving", "Driving", 4), ("radio", "Radio", 3), ("system", "System", 2))}
@@ -132,6 +132,16 @@ ROWS = [
      "The game's hidden settings and this LEONIDA tab. Off: both are gone from the next game start (Custom Radio on "
      "keeps the tab). To get them back, set Unlock hidden settings=1 in /data/leonida-ee/settings.txt.",
      "system", 0x3DD, 0),
+    # Not settings: 0 in every new game (src/world_rows.h).
+    (46, "vip_weather", "Weather",
+     "0 = the game's weather. 1 Sunny, 2 Clear, 3 Scattered clouds, 4 Clouds, 5 Overcast, 6 Haze, 7 Misty, 8 Fog, "
+     "9 Drizzle, 10 Showers, 11 Rain, 12 Heavy rain, 13 Thunderstorm, 14 Tropical storm, 15 Hurricane, 16 Hail, "
+     "17 Sandstorm. A mission's weather goes first.", "world", 0x3EB, 17),
+    (47, "vip_time_of_day", "Time of Day",
+     "1-24 sets the clock to that hour; time keeps running. 0 = leave the clock alone.", "world", 0x3EA, 24),
+    (48, "vip_season", "Season",
+     "0 = the story's season, 1 Winter, 2 Spring, 3 Summer, 4 Autumn. Your saves keep the season until you set 0 or "
+     "Weather Fix puts the story's back.", "world", 0x3E9, 4),
 ]
 
 
