@@ -1,7 +1,8 @@
 /* The game's memory through the SDK's kernel_proc_copyout / kernel_proc_copyin, one page per call.
-   When mdbg refuses a call, SDK v0.42 walks the page tables itself and clips each piece to the whole length instead of
-   to what is left. A call across a page boundary then copies too much: past our buffer on a read, over the game's next
-   bytes on a write (crt/kernel_procio.c; the icon pixels hit it on 2026-12-09). A call inside one 4 KB page cannot. */
+   When mdbg refuses a call, the SDK (v0.42 to v0.50) walks the page tables itself and clips each piece to the whole
+   length instead of to what is left. A call across a page boundary then copies too much: past our buffer on a read,
+   over the game's next bytes on a write (crt/kernel_procio.c; the icon pixels hit it on 2026-12-09). A call inside one
+   4 KB page cannot. */
 #ifndef LEONIDA_PROC_RW_H
 #define LEONIDA_PROC_RW_H
 

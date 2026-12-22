@@ -1,4 +1,4 @@
-# Leonida 2.1.0 for GTA VI 01.003.001
+# Leonida 2.1.1 for GTA VI 01.003.001
 
 This build is for GTA VI 01.003.001 only, tested on `PPSA38500`. Players on
 01.002.001 stay on 1.2.0.

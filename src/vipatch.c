@@ -34,7 +34,7 @@
 #include "game_build.h"
 #include "proc_rw.h"
 
-#define VERSION   "2.1.0"
+#define VERSION   "2.1.1"
 #define DIR_      "/data/leonida-ee"
 #define LOCK_PORT 47991
 #define FPS       60

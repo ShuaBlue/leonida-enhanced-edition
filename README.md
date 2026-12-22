@@ -11,6 +11,9 @@ other version, or when another mod changed the code it checks, it changes nothin
 (Payload Manager source: `https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.2.0/payloads.json`),
 and do not run 1.2.0 on 01.003.001.
 
+**Firmware:** tested on 13.00. Since 2.1.1 it should also start on 14.00 to 14.22, but nobody has tested that yet. If you are on
+one of those, please open an issue and say how it went, with the log. Firmware 14.23 and newer is not supported yet.
+
 **Video:** [Leonida Enhanced Edition 2.0.0 on YouTube](https://youtu.be/Dk9AVzvFB3M) (80 s, every main feature)
 
 ![Rain fix off and on](images/screens/rain-fix.jpg)
