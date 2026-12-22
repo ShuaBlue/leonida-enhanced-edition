@@ -1,4 +1,4 @@
-# Leonida Enhanced Edition 2.0.0, GTA VI 01.003.001. All addresses are RVAs, ends exclusive.
+# Leonida Enhanced Edition 2.1.0, GTA VI 01.003.001. All addresses are RVAs, ends exclusive.
 # Text 0x8EC92CC..0x8ECC000, BSS 0xE6E1DA8..0xE6E4000, own 0xE800000..0xE840000.
 # The read-only segment ends 16 bytes before the next page and has no reservations.
 # Reservations include pending features. External mods' 01.002.001 ranges do not establish compatibility.

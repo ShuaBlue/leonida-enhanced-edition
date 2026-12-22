@@ -1,4 +1,4 @@
-# Leonida 2.0.0 for GTA VI 01.003.001
+# Leonida 2.1.0 for GTA VI 01.003.001
 
 This build is for GTA VI 01.003.001 only, tested on `PPSA38500`. Players on
 01.002.001 stay on 1.2.0.
@@ -7,7 +7,7 @@ Both versions have the same title ID. Before applying changes, Leonida compares
 three unmodified portions of the game code with the bytes in
 [`game_build.h`](../game_build.h). All three must match. The title IDs
 `PPSA01547` and `PPSA29660` (listed there too) are accepted only through the
-same check; they were not tested. The radio player and the Custom station tool
+same check; a user confirmed 2.0.0 on `PPSA01547`, `PPSA29660` is not tested. The radio player and the Custom station tool
 run the check too before they write to the game.
 
 ## State
@@ -19,9 +19,10 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The gore rows, No clothing, the World rows, the Water sun fix, Menu Music, the cash steps' new parts (exact limits,
-BuckMe), the Cash Keypad, the new code lines of No Motion Blur and No depth of field and Smooth steering's plain stick
-while hot-wiring (2.1) are checked offline only so far. The water shaders have not been seen on 01.003.001.
+New in 2.1 and seen working on the console: Weather and Time of Day, the Water sun fix (all four shaders found), Menu
+Music, the cash steps and the Cash Keypad at an ATM, Gore dead bodies, Dismemberment at 100, No Motion Blur and No depth
+of field switched live, and Smooth steering's plain stick while hot-wiring.
+[OPEN, fill in after the tests: BuckMe steps, Explosion dismemberment, No clothing.]
 
 The settings tab has a row for every option: 48 rows in eight sections,
 132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the
@@ -34,7 +35,7 @@ reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
 
 Other mods use the same gaps at the end of the code. Before writing, a group whose place holds another mod's code is
 left out, and the player is told which one. While the game runs, [cave_guard.h](../cave_guard.h) looks once a second
-and takes our hooks out when a mod switched on later wrote over the code they jump to. The tab's own code and Freecam
+and takes Leonida's hooks out when a mod switched on later wrote over the code they jump to. The tab's own code and Freecam
 run from the own memory block, and 120 Hz and the block's loader from a gap the known CheatRunner cheats leave free.
 
 ## Offline checks
