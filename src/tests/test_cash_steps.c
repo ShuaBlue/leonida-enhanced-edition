@@ -1,4 +1,4 @@
-/* The cash steps from pad to amount: the real pad hook (the bytes in patches.h, run here), the payload's step code and
+/* The cash steps from pad to amount: the real hooks (the bytes in patches.h, run here), the payload's step code and
    a model of the game's script code (UI module: ATM 0x1EA297, 0x88B4E, Confirm 0x1EAA90; BuckMe 0xD5071, 0x202B28;
    notes/ee210-cash.md), frame by frame. The rule under test: what Confirm would pay is always what the screen shows. */
 #define _GNU_SOURCE
@@ -143,12 +143,43 @@ static void frame_script(void) {
     }
 }
 
+/* ---- the game's keyboard (0x6E70140 opens it, 0x244D250 runs every frame) and the system dialog behind it */
+static struct { int up, ends, vanished; int64_t since; char title[64]; } dialog;
+static uint32_t *kb_state(void) { return (uint32_t *)(image + 0xC2D961C); }
+static void kb_open(const uint8_t *p) {
+    uint64_t title;
+    uint32_t n[2];
+    if (*kb_state() == 0 || image[0xC2D9620]) return;
+    memcpy(&title, p + 8, 8); memcpy(n, p + 0x20, 8);
+    assert(p[0] == 3 && n[0] == 9 && n[1] > 3);
+    for (int i = 0; i < 64; i++) dialog.title[i] = (char)((uint16_t *)title)[i];
+    *(uint16_t *)(image + 0xC2D8A1C) = 0;
+    *kb_state() = 0; image[0xC2D9620] = 1;
+    dialog.up = 1; dialog.ends = dialog.vanished = 0; dialog.since = now;
+}
+static void kb_update(void) {
+    if (*kb_state() == 0 && image[0xC2D9620] && dialog.ends) { *kb_state() = (uint32_t)dialog.ends; image[0xC2D9620] = 0; }
+    image[0xC2D9621] = image[0xDF82648];
+}
+static void main_loop(void) {             /* the call at 0xD17775, ours or the game's */
+    int32_t rel;
+    void (*call)(void);
+    memcpy(&rel, image + 0xD17776, 4);
+    uint8_t *to = image + 0xD1777A + rel;
+    memcpy(&call, &to, 8);
+    call();
+}
+static void stub(uint32_t rva, uint64_t fn) { uint8_t *p = image + rva; p[0] = 0x48; p[1] = 0xB8; memcpy(p + 2, &fn, 8); p[10] = 0xFF; p[11] = 0xE0; }
+
 /* ---- one ms at a time; the frame's pad read and its script code are apart, so the payload runs in between */
 static int frame_ms = 16, nap_ms = 4, alive = 1;
 static void run(int ms) {
     for (; ms > 0; ms--) {
         now++;
+        if (dialog.up && now - dialog.since > 100) system_has_pad = 1;
+        image[0xDF82648] = (uint8_t)system_has_pad;
         if (now % frame_ms == 0) frame_pad();
+        if (now % frame_ms == 1) main_loop();
         if (now % frame_ms == frame_ms * 2 / 5) frame_script();
         if (alive && now % nap_ms == 0) ca_fast();
         if (alive && now % 50 == 0) ca_tick();
@@ -171,6 +202,8 @@ static void find(uint32_t obj) {          /* the payload with its classes found 
 static void clean(void) {
     memset(heap, 0, sizeof heap); memset(presses, 0, sizeof presses);
     let_go(); seen = handled = 0; stick = 0x80; paid = 0; deaf_until = 0; system_has_pad = 0; alive = 1; phone = 0;
+    memset(&dialog, 0, sizeof dialog); *kb_state() = UINT32_MAX; image[0xC2D9620] = 0; notes = 0;
+    memset(image + 0xE81C300, 0, 0x10); g_ca.hint_shown = 3;
 }
 static void open_atm(int mode, int32_t amount) {   /* wallet 0 of 20,000, bank 44,144, or the other way round */
     clean();
@@ -286,6 +319,75 @@ static void test_buckme_steps(void) {
     assert(*at(PHONE + 0x1C8) == 0);
 }
 
+/* Triangle, type, end the dialog with a button that stays down for a while */
+static void ask(void) {
+    let_go(); run(100); press(CA_TRIANGLE); run(80); let_go(); run(400);
+    assert(dialog.up && system_has_pad && g_ca.kp.step);
+}
+static void answer(int ends, const char *text, uint32_t button, int down_ms) {
+    for (size_t i = 0; i <= strlen(text); i++) ((uint16_t *)(image + 0xC2D8A1C))[i] = (uint8_t)text[i];
+    dialog.up = 0; dialog.ends = ends; system_has_pad = 0;
+    press(button); run(down_ms); let_go();
+}
+static int same(const char *a, const char *b) { return !strcmp(a, b); }
+static void test_keypad(void) {
+    static const int deaf[] = { 0, 300, 900, 1500 };
+    static const struct { const char *text; int32_t v; } typed[] = { { "1234", 1234 }, { "20000", 20000 }, { "19999", 19999 }, { "10", 10 }, { "100", 100 }, { "101", 101 }, { "99", 99 } };
+    for (int d = 0; d < 4; d++) for (int i = 0; i < 7; i++) for (int down = 20; down <= 420; down += 200) {
+        open_atm(4, 100); ask();
+        assert(same(dialog.title, "Withdraw: $10 to $20000"));
+        deaf_until = now + deaf[d];
+        answer(1, typed[i].text, CROSS, down); run(6000);
+        if (screen != typed[i].v) fprintf(stderr, "%s typed, $%d on screen\n", typed[i].text, screen);
+        assert(screen == typed[i].v && to_pay() == screen && focus() && notes == 0);
+        assert(presses[14] == 0 && presses[12] == 0 && !paid);   /* neither the dialog's Cross nor Triangle reached the ATM */
+        tap(CA_LEFT, screen > 10 ? screen - 1 : 10);
+        press(CROSS); run(50);
+        assert(presses[14] == 1);
+    }
+    /* Review 1, B1 case 2: the focus moved away while the ATM does not listen yet, or in the middle of the steps */
+    for (int stick = 0; stick < 2; stick++) for (int after = 200; after < 2600; after += 17) {
+        open_atm(4, 100); ask();
+        deaf_until = now + 900;
+        answer(1, "20000", CROSS, 20); run(after);
+        if (stick) hand.y = 255; else press(DOWN);
+        run(100); let_go(); run(100); press(CROSS); run(50); let_go(); run(4000);
+        assert(!paid || paid == to_pay());
+        assert(to_pay() == screen && (screen == 20000 || notes));
+    }
+    static const struct { int ends; const char *text; int says; } nothing[] = {
+        { 2, "500", 0 }, { 1, "", 0 }, { 1, "5", 1 }, { 1, "20001", 1 }, { 1, "999999999", 1 }, { 1, "12.5", 1 }, { 3, "500", 0 },
+    };
+    for (int i = 0; i < 7; i++) {
+        open_atm(4, 100); ask(); answer(nothing[i].ends, nothing[i].text, CIRCLE, 60); run(1500);
+        assert(screen == 100 && to_pay() == 100 && notes == nothing[i].says && g_ca.drive && !g_ca.kp.step);
+        tap(CA_R1, 200);
+    }
+    open_atm(4, 100); ask();              /* the ATM never listens: the player is told, the buttons come back */
+    deaf_until = now + 60000;
+    answer(1, "1234", CROSS, 20); run(6000);
+    assert(screen == 100 && to_pay() == 100 && notes == 1 && same(note, "$1234 was not entered. The amount is $100."));
+    deaf_until = 0; press(CIRCLE); run(50);
+    assert(presses[13] == 1);
+    open_atm(4, 100); ask();              /* the ATM closed under the dialog */
+    heap[OBJ + 0x80] = 0;
+    answer(1, "1234", CROSS, 20); run(1500);
+    assert(to_pay() == 100 && !g_ca.drive && notes == 1);
+}
+/* Review 1, S1: the input always comes back */
+static void test_input_comes_back(void) {
+    open_atm(4, 100); ask();              /* the dialog goes away without a result */
+    dialog.up = 0; system_has_pad = 0;
+    for (int i = 0; i < 10; i++) { press(CIRCLE); run(100); let_go(); run(100); }
+    press(CIRCLE); run(200);
+    assert(presses[13] >= 1 && screen == 100);
+    open_atm(4, 100); ask();              /* a trigger that never quite comes up */
+    answer(1, "1234", CROSS, 20); hand.l2 = 70; run(10500);
+    int before = presses[13];
+    hand.buttons = CIRCLE; run(100);
+    assert(presses[13] == before + 1 && notes >= 1 && to_pay() == screen);
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     verbose = argc > 1;
@@ -293,6 +395,8 @@ int main(int argc, char **argv) {
     assert(image != MAP_FAILED);
     g_base = (uint64_t)image;
     lines_write(gCA, 1, 0); lines_write(gCAL, sizeof gCAL / sizeof gCAL[0], 0);
+    lines_write(gCAK, 2, 0);
+    stub(0x244D250, (uint64_t)kb_update); stub(0x6E70140, (uint64_t)kb_open);
     put64(g_base + CA_GOT, (uint64_t)pad_read);
     test_leave_the_box();
     test_taps();
@@ -300,6 +404,10 @@ int main(int argc, char **argv) {
     test_held_buttons();
     test_slow_payload();
     test_buckme_steps();
+    lines_write(gCAK, 2, 1);              /* the Cash Keypad row on */
+    test_leave_the_box();
+    test_keypad();
+    test_input_comes_back();
     puts("Cash steps from pad to amount passed");
     return 0;
 }

@@ -68,6 +68,7 @@ def check_asm(compiled=False):
         ("gSS", [0], "asm/smooth_steer"),
         ("gCA", [0], "asm/cash_pad"),
         ("gCAL", [0], "asm/cash_alloc"),
+        ("gCAK", [0], "asm/cash_keypad"),
         ("gCFS", [0], "asm/cf_apply_own"),
         ("gDM", [0], "asm/gore_cut"),
         ("gMR", [0], "asm/menu_radio"),

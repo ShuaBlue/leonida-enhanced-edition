@@ -3373,6 +3373,8 @@ static int atm_set(int v) {
     }
     return 0;
 }
+static int kpr_get(void) { return g_own ? live_get("Cash keypad") : -1; }
+static int kpr_set(int v) { return live_set("Cash keypad", v); }
 static int gdr_get(void) { return live_get("Gore dead bodies"); }
 static int gdr_set(int v) { return live_set("Gore dead bodies", v); }
 static int exr_get(void) { return live_get("Explosion dismemberment"); }
@@ -3457,6 +3459,7 @@ static const struct orow OROWS[] = {
     { OWNTOG_TITLE_49, OWNTOG_VAL_49, "vip_water_sun", "Water sun fix", { "Water sun fix" }, NULL, wsr_get, wsr_set },
     { OWNTOG_TITLE_33, OWNTOG_VAL_33, "vip_no_criminal_profile", "No criminal profile", { "No criminal profile" }, NULL, NULL, NULL },
     { OWNTOG_TITLE_34, OWNTOG_VAL_34, "vip_atm_steps", "ATM cash steps", { "ATM cash steps" }, NULL, atm_get, atm_set },
+    { OWNTOG_TITLE_51, OWNTOG_VAL_51, "vip_cash_keypad", "Cash keypad", { "Cash keypad" }, NULL, kpr_get, kpr_set },
     { OWNTOG_TITLE_35, OWNTOG_VAL_35, "vip_smooth_steering", "Smooth steering", { "Smooth steering" }, NULL, ss_get, ss_set },
     { OWNTOG_TITLE_36, OWNTOG_VAL_36, "vip_custom_radio", "Custom radio", { "Custom radio" }, NULL, NULL, NULL },
     { OWNTOG_TITLE_37, OWNTOG_VAL_37, "vip_close_game_fix", "Close game fix", { "Close game fix" }, NULL, NULL, NULL },
@@ -3731,7 +3734,7 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC ? live_write(g->l, g->n, 1) :
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC || g->l == gCAK ? live_write(g->l, g->n, 1) :
                              g->l == gMR ? mm_set(2) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
             if (g->l == g_names && g_own)

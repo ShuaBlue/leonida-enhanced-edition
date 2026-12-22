@@ -17,6 +17,10 @@
    game's memory clean-up. While a picker is open ca_fast runs every 4 ms and the pad hook hides the step buttons and
    the left stick's X from the game.
 
+   Cash keypad (option of its own, works while the steps are on): Triangle at an ATM opens the game's own number pad
+   (asm/cash_keypad.asm). The game then steps to the typed amount, by thousands, hundreds, tens and ones. No button
+   reaches the game from Triangle until the pad is closed, everything is let go and the amount is there.
+
    What guards the money: the payload never writes an amount, so what Confirm pays is always an amount the game made and
    shows. The picker is read in full and refused when anything disagrees (cash_picker.h). No step starts while anything
    besides the step keys is in use; during one every button and both sticks are hidden, and what was pressed meanwhile
@@ -25,6 +29,10 @@
 #define CA_CAVE    0xE803900u            /* asm/cash_pad.asm, 317 B (gCA in patches.h) */
 #define CA_ST      0xE803A80u            /* hook state, struct ca_st */
 #define CA_AL_ST   0xE81C100u            /* asm/cash_alloc.asm state, struct ca_al */
+#define CA_KP_ST    0xE81C300u            /* asm/cash_keypad.asm state, struct ca_kp */
+#define CA_KB_TEXT  0xC2D8A1Cu            /* caves:ignore: the game's keyboard: the text typed (UTF-16) */
+#define CA_KB_STATE 0xC2D961Cu            /* caves:ignore: struct ca_kb */
+#define CA_SYS_PAD  0xDF82648u            /* caves:ignore: u8, the system has the pad (bit 31 of its data, CPad 0x838A0F2) */
 #define CA_GOT     0xA346878u            /* GOT slot of scePadReadState (gta6re/atlas/imports.csv) */
 /* hq-cash-control (read at 3fc2822, its 1.1.7) has no 01.003.001 build: every address in it is 01.002.001's, so no
    fixed address of its state can be checked here. From 1.1.3 on it keeps that state (magic "CASH" at +0) in its own
@@ -46,6 +54,11 @@
 #define CA_BM_REST_LO 200                 /* BuckMe: this long after a press the game may be about to end its step ... */
 #define CA_BM_REST_HI 600                 /* ... (300 ms), so the next one waits until it has, or until then */
 #define CA_SHORT 3                        /* so many $1 steps instead of larger ones: the size does not work here */
+#define CA_KP_ASK_MS 1000                 /* the game's main loop has to open the number pad by then */
+#define CA_KP_UP_MS 150                   /* every button up this long before the typed amount goes in */
+#define CA_KP_GONE_MS 1000                /* the system let go of the pad this long and no result: the number pad is gone */
+#define CA_KP_OLD_MS 10000                /* the longest the game's input waits without a number pad on screen */
+#define CA_KP_AGAIN 5                     /* the ATM takes no input for a moment after a system dialog */
 #define CA_SLICE_MS 20                    /* one tick's share of a class or heap search */
 #define CA_REST_MS 1000                   /* between two heap searches; class searches start with it and double */
 #define CA_REST_MAX 8000
@@ -69,6 +82,17 @@ _Static_assert(sizeof(struct ca_st) == 64, "ca_st is the cave's 64 B state");
 _Static_assert(offsetof(struct ca_st, prim) == 0x1C && offsetof(struct ca_st, inj) == 0x20 &&
                offsetof(struct ca_st, lease) == 0x2C && offsetof(struct ca_st, held) == 0x38, "ca_st offsets as in asm/cash_pad.asm");
 struct ca_al { uint64_t cls[4]; uint32_t made, pad[3]; uint64_t at[16]; };
+struct ca_kp {                            /* asm/cash_keypad.asm state */
+    uint32_t ask, done, res, pad0;        /* +0x00 request, answered, answer */
+    uint32_t type, lang; uint64_t title, none, text; uint32_t len, who;   /* +0x10 what the game's keyboard takes */
+    uint64_t pad1; uint16_t name[64];     /* +0x40 */
+};
+_Static_assert(offsetof(struct ca_kp, type) == 0x10 && offsetof(struct ca_kp, title) == 0x18 && offsetof(struct ca_kp, len) == 0x30 &&
+               offsetof(struct ca_kp, name) == 0x40, "ca_kp offsets as in asm/cash_keypad.asm");
+struct ca_kb {                            /* the game's keyboard */
+    uint32_t state;                       /* 0 typing, 1 done, 2 cancelled, 3 failed */
+    uint8_t open, overlay;                /* the dialog is up; the system still has the pad */
+};
 _Static_assert(offsetof(struct ca_al, made) == 0x20 && offsetof(struct ca_al, at) == 0x30, "ca_al offsets as in asm/cash_alloc.asm");
 
 static struct {
@@ -85,7 +109,9 @@ static struct {
     int fails, skip;                      /* steps the game did not make; 1 = this picker is left to the game */
     /* the step under way: phase, the amount it goes to, its last press (from, way, size in $, how long the key
        seems held) and when, $1 presses instead */
-    struct { int phase, taken, heard, dir, shorts; int32_t start, goal, from, size, held; uint32_t seq; int64_t t; } op;
+    struct { int phase, taken, heard, dir, shorts, typed, again; int32_t start, goal, from, size, held; uint32_t seq; int64_t t; } op;
+    /* keypad: ready = its hook is in; step = what we wait for; the amount typed (-1 = none) for the picker it was typed at */
+    struct { int ready, step, withdrawn, shown, triangle; uint32_t ask, seq; int32_t typed; int64_t t, up_at; } kp;
     struct ca_buttons keys; int64_t done_ms, pressed_t;   /* the last step's end, the game's last read of a press */
     int steps; int32_t open_amt;
     int64_t health_at;
@@ -330,6 +356,7 @@ static int ca_look(int64_t until) {
 
 /* ---- hook state */
 static int ca_mask(uint32_t mask) { return ca_wr32(g_base + CA_ST + 0x0C, mask); }
+static uint32_t ca_base_mask(void) { return CA_MASK | (g_ca.kp.ready && g_ca.pk.kind == CA_ATM ? CA_TRIANGLE : 0); }
 static int ca_set_active(int on) {
     struct ca_st s; uint32_t chk = 2;
     if (!on) {                            /* the hook still hides what is down now until it is let go */
@@ -338,7 +365,7 @@ static int ca_set_active(int on) {
         return -1;
     }
     if (ca_rd(g_base + CA_ST, &s, sizeof s)) { lg("ATM cash steps: hook state not readable"); return -1; }
-    s.active = 1; s.mask = CA_MASK; s.stick = 1; s.y = 128; s.raw = 0; s.l2 = s.r2 = 0; s.prim = 0; s.pack = s.preq; s.lease = 0;
+    s.active = 1; s.mask = ca_base_mask(); s.stick = 1; s.y = 128; s.raw = 0; s.l2 = s.r2 = 0; s.prim = 0; s.pack = s.preq; s.lease = 0;
     if (ca_wr(g_base + CA_ST + 8, (uint8_t *)&s + 8, 0x30 - 8) ||   /* +0x08..+0x30: never the next pointer or the counter */
         ca_rd(g_base + CA_ST + 8, &chk, 4) || chk != 1) { lg("ATM cash steps: hook state write FAILED (active 1)"); return -1; }
     return 0;
@@ -369,8 +396,10 @@ static void ca_op_drop(void) {            /* no press comes any more; the amount
     ca_wr32(g_base + CA_ST + 0x20, 0);
     if (g_ca.op.phase == OP_PRESS) ca_size_clear();
     g_ca.op.phase = OP_NONE;
+    if (g_ca.op.typed && g_ca.pk.amount != g_ca.op.goal)
+        notify("$%d was not entered. The amount is $%d.", (int)g_ca.op.goal, (int)g_ca.pk.amount);
 }
-static void ca_op_end(int64_t t) { ca_op_drop(); g_ca.done_ms = t; ca_mask(CA_MASK); }
+static void ca_op_end(int64_t t) { ca_op_drop(); g_ca.done_ms = t; ca_mask(ca_base_mask()); }
 static void ca_op_start(const struct ca_pick *p, int64_t by, const struct ca_st *s, int64_t t) {
     int64_t goal = p->amount + by;
     if (goal < p->min) goal = p->min;
@@ -380,8 +409,16 @@ static void ca_op_start(const struct ca_pick *p, int64_t by, const struct ca_st 
     g_ca.op.phase = OP_HIDE; g_ca.op.start = p->amount; g_ca.op.goal = (int32_t)goal; g_ca.op.size = (int32_t)(by < 0 ? -by : by); g_ca.op.seq = s->seq; g_ca.op.t = t;
     g_ca.steps++;
 }
+enum { KP_NONE, KP_ASKED, KP_TYPING, KP_LET_GO };
+static int ca_kp_withdraw(void) {         /* no number pad any more, unless the game is just opening it */
+    uint32_t done = 0;
+    return ca_rd(g_base + CA_KP_ST + 4, &done, 4) || ca_wr32(g_base + CA_KP_ST, done);
+}
 static void ca_stop(const char *why) {
     ca_op_drop();
+    if (g_ca.kp.step == KP_ASKED) ca_kp_withdraw();
+    if (g_ca.kp.step && g_ca.kp.typed >= 0) notify("$%d was not entered. The amount did not change.", (int)g_ca.kp.typed);
+    g_ca.kp.step = KP_NONE;
     if (ca_set_active(0)) lg("ATM cash steps: the hook's own dead man gives the input back within a few seconds");
     lg("ATM cash steps: picker %s (amount $%d, opened at $%d, %d steps)", why, (int)g_ca.pk.amount, (int)g_ca.open_amt, g_ca.steps);
     g_ca.drive = 0; g_ca.miss_t = 0; g_ca.keys = (struct ca_buttons){0};
@@ -435,6 +472,7 @@ static void ca_op_tick(const struct ca_pick *p, const struct ca_st *s, int64_t t
         if (s->preq == s->pack) { g_ca.op.taken = 1; g_ca.op.t = g_ca.pressed_t = t; }
         else if (late) ca_op_failed("the game read no input", 0, t);
     } else if (t - g_ca.op.t > CA_SETTLE_MS) {
+        if (g_ca.op.again) { g_ca.op.again--; ca_op_press(p, s, t); return; }
         if (!g_ca.op.heard) { ca_op_failed("the game did not make the step", 0, t); return; }
         ca_input_end(&g_ca.keys);        /* the step grew and the amount stayed: BuckMe is at a limit */
         g_ca.fails = 0;
@@ -442,11 +480,92 @@ static void ca_op_tick(const struct ca_pick *p, const struct ca_st *s, int64_t t
     }
 }
 
+/* ---- keypad */
+static void ca_kp_ready(void) { g_ca.kp.ready = live_state(gCAK, sizeof gCAK / sizeof gCAK[0]) == 1; g_ca.kp.triangle = 1; }
+static void ca_kp_ask(const struct ca_pick *p, int64_t t) {
+    struct ca_kp k; char name[64];
+    if (ca_rd(g_base + CA_KP_ST, &k, sizeof k) || k.ask != k.done || ca_mask(CA_MASK_ALL)) return;
+    uint64_t at = g_base + CA_KP_ST;
+    k = (struct ca_kp){ .ask = k.ask, .done = k.done, .type = 3 /* numbers */, .title = at + offsetof(struct ca_kp, name),
+                        .len = CA_DIGITS, .who = 0xFFFFFFFFu /* the player's pad */ };
+    snprintf(name, sizeof name, "%s: $%d to $%d", p->mode == 2 ? "Deposit" : "Withdraw", (int)p->min, (int)p->max);
+    for (int i = 0; name[i]; i++) k.name[i] = (uint8_t)name[i];
+    if (ca_wr(at + 0x10, (uint8_t *)&k + 0x10, sizeof k - 0x10) || ca_wr32(at, k.done + 1)) {
+        lg("ATM cash steps: number pad request not written");
+        ca_kp_withdraw(); ca_mask(ca_base_mask());
+        return;
+    }
+    g_ca.kp.step = KP_ASKED; g_ca.kp.ask = k.done + 1; g_ca.kp.withdrawn = g_ca.kp.shown = 0; g_ca.kp.typed = -1;
+    g_ca.kp.t = t; g_ca.kp.up_at = 0;
+}
+static void ca_kp_let_go(int64_t t) { g_ca.kp.step = KP_LET_GO; g_ca.kp.t = t; g_ca.kp.up_at = 0; }
+/* the typed amount into the picker it was typed at, if that is still open with the same amount */
+static void ca_kp_enter(const struct ca_st *s, int64_t t) {
+    struct ca_pick p;
+    if (!ca_parse(g_ca.pk.obj, &p)) { ca_stop("closed"); return; }
+    if (!ca_same_picker(&g_ca.pk, &p) || p.amount != g_ca.pk.amount) { ca_stop("changed"); return; }
+    int32_t v = g_ca.kp.typed;
+    g_ca.kp.typed = -1; g_ca.kp.step = KP_NONE; g_ca.kp.triangle = 1;
+    g_ca.keys = (struct ca_buttons){0}; g_ca.done_ms = g_ca.seq_ms = t; g_ca.pk = p;
+    if (v >= 0 && (v < p.min || v > p.max)) {
+        lg("ATM cash steps: $%d typed, outside $%d..$%d: nothing changed", (int)v, (int)p.min, (int)p.max);
+        notify("$%d is not between $%d and $%d. The amount stays at $%d.", (int)v, (int)p.min, (int)p.max, (int)p.amount);
+    } else if (v >= 0) {
+        ca_op_start(&p, (int64_t)v - p.amount, s, t);
+        if (g_ca.op.phase) { g_ca.op.typed = 1; g_ca.op.again = CA_KP_AGAIN; return; }
+        if (v != p.amount) notify("$%d was not entered. The amount stays at $%d.", (int)v, (int)p.amount);
+    }
+    ca_mask(ca_base_mask());
+}
+static void ca_kp_tick(int64_t t) {
+    struct ca_st s; struct ca_kb kb; uint32_t k[3]; uint8_t pz = 1, sys = 1;
+    if (ca_wr32(g_base + CA_ST + 0x2C, 0) || ca_rd(g_base + CA_ST, &s, sizeof s) || ca_rd(g_base + CA_KB_STATE, &kb, sizeof kb) ||
+        ca_rd(g_base + CA_KP_ST, k, sizeof k) || ca_rd(g_base + CA_PAUSED, &pz, 1) || ca_rd(g_base + CA_SYS_PAD, &sys, 1)) return;
+    if (!s.active) { ca_stop("given back by the hook (the payload did not check in for a while)"); return; }
+    int typing = kb.state == 0 || kb.open;
+    if (g_ca.kp.step == KP_ASKED) {
+        if (g_ca.kp.withdrawn ? typing : k[1] == g_ca.kp.ask && !k[2]) {
+            g_ca.kp.step = KP_TYPING;
+        } else if (k[1] == g_ca.kp.ask) {
+            lg("ATM cash steps: the number pad did not open (%x)", k[2]);
+            ca_kp_let_go(t);
+        } else if (t - g_ca.kp.t > CA_KP_ASK_MS && !g_ca.kp.withdrawn) {
+            if (ca_kp_withdraw()) return;
+            g_ca.kp.withdrawn = 1; g_ca.kp.t = t;
+        } else if (g_ca.kp.withdrawn && t - g_ca.kp.t > CA_KP_UP_MS) {
+            lg("ATM cash steps: the game's main loop did not open the number pad");
+            ca_kp_let_go(t);
+        }
+        return;
+    }
+    if (g_ca.kp.step == KP_TYPING) {
+        uint16_t text[CA_DIGITS + 1] = {0};
+        if (typing) {                              /* the system has the pad while it shows one; without it the pad is gone */
+            g_ca.kp.shown |= sys;
+            if (sys) g_ca.kp.up_at = 0;
+            else if (!g_ca.kp.up_at) g_ca.kp.up_at = t;
+            else if (t - g_ca.kp.up_at >= (g_ca.kp.shown ? CA_KP_GONE_MS : CA_KP_OLD_MS)) ca_stop("left (the number pad is gone)");
+            return;
+        }
+        if (kb.state == 1 && !ca_rd(g_base + CA_KB_TEXT, text, sizeof text)) g_ca.kp.typed = ca_typed(text);
+        lg("ATM cash steps: number pad closed (state %u, $%d)", kb.state, (int)g_ca.kp.typed);
+        if (text[0] && g_ca.kp.typed < 0) notify("That is not a whole number. The amount stays at $%d.", (int)g_ca.pk.amount);
+        ca_kp_let_go(t);
+        return;
+    }
+    if (g_ca.kp.ask == k[1] && !k[2] && typing) { g_ca.kp.step = KP_TYPING; g_ca.kp.typed = -1; g_ca.kp.up_at = 0; return; }   /* the game had it typed again */
+    if (t - g_ca.kp.t > CA_KP_OLD_MS) { ca_stop("left (a button or the system kept the pad after the number pad)"); return; }
+    if (s.raw || s.l2 >= CA_TRIG_OFF || s.r2 >= CA_TRIG_OFF || sys || kb.overlay || pz) { g_ca.kp.up_at = 0; return; }
+    if (!g_ca.kp.up_at) { g_ca.kp.up_at = t; g_ca.kp.seq = s.seq; return; }
+    if (t - g_ca.kp.up_at >= CA_KP_UP_MS && s.seq - g_ca.kp.seq >= 4) ca_kp_enter(&s, t);
+}
+
 /* every 4 ms while a picker is open, every ms during a step */
 static void ca_fast(void) {
     struct ca_pick p; struct ca_st s;
     if (!g_ca.drive) return;
     int64_t t = now_ms();
+    if (g_ca.kp.step) { ca_kp_tick(t); return; }
     if (!ca_parse(g_ca.pk.obj, &p)) {
         if (!g_ca.miss_t) g_ca.miss_t = t;
         else if (t - g_ca.miss_t >= CA_MISS_MS) ca_stop("closed");
@@ -467,6 +586,7 @@ static void ca_fast(void) {
         return;
     }
     if (g_ca.paused) {                             /* resumed: drive again from a clean state */
+        ca_kp_ready();                              /* its row may have been switched in the menu */
         if (ca_set_active(1)) { ca_stop("left (after a pause)"); return; }
         g_ca.paused = 0; g_ca.keys = (struct ca_buttons){0}; g_ca.done_ms = t; g_ca.seq_ms = t;
         return;
@@ -476,6 +596,11 @@ static void ca_fast(void) {
     if (g_ca.op.phase) { ca_op_tick(&p, &s, t); return; }
     if (s.seq != g_ca.seq_last) { g_ca.seq_last = s.seq; g_ca.seq_ms = t; }
     if (t - g_ca.seq_ms > 200) { g_ca.keys = (struct ca_buttons){0}; return; }
+    if (g_ca.kp.ready && p.kind == CA_ATM) {
+        int was = g_ca.kp.triangle;
+        g_ca.kp.triangle = (s.raw & CA_TRIANGLE) != 0;
+        if (s.raw == CA_TRIANGLE && !was && !ca_others(0, s.y)) { ca_kp_ask(&p, t); return; }
+    }
     const int32_t *step = CA_SCREENS[p.kind].step;
     int key = ca_input(&g_ca.keys, s.raw, s.l2, s.r2, t, ca_others(s.raw, s.y) || s.preq != s.pack || p.dir || t - g_ca.done_ms < CA_GAP_MS);
     if (key) ca_op_start(&p, key < 0 ? -step[-key - 1] : step[key - 1], &s, t);
@@ -521,12 +646,14 @@ static void ca_tick(void) {
     if (!ca_look(t + CA_SLICE_MS) || g_ca.skip) return;
     uint8_t pz = 0;
     if (ca_rd(g_base + CA_PAUSED, &pz, 1) || pz) return;   /* paused: start driving once the game resumes */
+    ca_kp_ready();
     if (ca_set_active(1)) { g_ca.on = 0; lg("ATM cash steps: off for this game (the hook state cannot be written)"); return; }
     g_ca.drive = 1; g_ca.miss_t = 0; g_ca.steps = 0; g_ca.open_amt = g_ca.pk.amount; g_ca.keys = (struct ca_buttons){0}; g_ca.done_ms = 0;
     g_ca.op.phase = OP_NONE; g_ca.seq_ms = t;
     const struct ca_screen *n = &CA_SCREENS[g_ca.pk.kind];
     if (!(g_ca.hint_shown >> g_ca.pk.kind & 1)) {
-        notify("%s steps\nD-pad Left / Right $%d, L1 / R1 $%d, L2 / R2 $%d", n->name, (int)n->step[0], (int)n->step[1], (int)n->step[2]);
+        notify("%s steps\nD-pad Left / Right $%d, L1 / R1 $%d, L2 / R2 $%d%s", n->name, (int)n->step[0], (int)n->step[1], (int)n->step[2],
+               ca_base_mask() & CA_TRIANGLE ? "\nTriangle: type the amount" : "");
         g_ca.hint_shown |= 1 << g_ca.pk.kind;
     }
     lg("ATM cash steps: %s %spicker open at %llx (amount $%d, range $%d..$%d)", n->name,

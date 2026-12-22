@@ -107,6 +107,9 @@ ROWS = [
      "Amounts move in fixed steps with D-pad Left / Right, L1 / R1 and L2 / R2: $1, $100 and $1,000 at an ATM, $100, "
      "$1,000 and $10,000 in BuckMe.",
      "world", 0x3E5, 0),
+    (51, "vip_cash_keypad", "Cash Keypad",
+     "With Cash Steps on, Triangle at an ATM opens the number pad: type the amount you want. An amount the ATM does not "
+     "allow changes nothing.", "world", 0x3E3, 0),
     (35, "vip_smooth_steering", "Smooth Steering",
      "Softer steering for small stick movements in vehicles. Full lock stays the same.", "driving", 0x3E8, 0),
     (36, "vip_custom_radio", "Custom Radio",

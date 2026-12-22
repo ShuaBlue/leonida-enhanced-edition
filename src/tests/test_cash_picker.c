@@ -144,6 +144,18 @@ static void test_buckme(void) {
         }
 }
 
+static void test_typed(void) {
+    static const struct { const char *text; int32_t v; } T[] = {
+        { "1234", 1234 }, { "0", 0 }, { "0020", 20 }, { "999999999", 999999999 }, { "", -1 }, { "1234567890", -1 },
+        { "12.5", -1 }, { "-5", -1 }, { "1 000", -1 }, { "20,000", -1 }, { "$20", -1 }, { "abc", -1 },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        uint16_t w[CA_DIGITS + 1] = {0};
+        for (size_t j = 0; j <= CA_DIGITS && T[i].text[j]; j++) w[j] = (uint8_t)T[i].text[j];
+        assert(ca_typed(w) == T[i].v);
+    }
+}
+
 int main(void) {
     put32(CTRL, CTRL_CLASS);
     put32(CTRL + 0x48, STEP);
@@ -231,6 +243,7 @@ int main(void) {
     assert(!ca_input(&buttons, CA_R1, 0, 0, 1000000, 0) && !ca_input(&buttons, 0, 0, 0, 1000010, 0));
     assert(ca_input(&buttons, CA_R1, 0, 0, 1000020, 0) == 2);
     test_buckme();
+    test_typed();
     puts("ATM and BuckMe pickers, step bounds and control tests passed");
     return 0;
 }

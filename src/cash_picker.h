@@ -152,6 +152,7 @@ static int ca_same_picker(const struct ca_pick *a, const struct ca_pick *b) {
 #define CA_R2 0x200u
 #define CA_L1 0x400u
 #define CA_R1 0x800u
+#define CA_TRIANGLE 0x1000u
 #define CA_MASK (CA_LEFT | CA_RIGHT | CA_L1 | CA_R1 | CA_L2 | CA_R2)
 #define CA_MASK_ALL 0x7FFFFFFFu           /* while a step is under way */
 #define CA_STICK 48                       /* left stick this far up or down: it moves the focus */
@@ -202,6 +203,14 @@ static int ca_input(struct ca_buttons *keys, uint32_t buttons, uint8_t l2, uint8
     return step;
 }
 
+/* The amount typed on the keypad, UTF-16: digits only, at most CA_DIGITS; -1 = anything else, nothing too. */
+#define CA_DIGITS 9
+static int32_t ca_typed(const uint16_t text[CA_DIGITS + 1]) {
+    int32_t v = 0;
+    int n = 0;
+    for (; n < CA_DIGITS && text[n] >= '0' && text[n] <= '9'; n++) v = v * 10 + (text[n] - '0');
+    return n && !text[n] ? v : -1;
+}
 /* The screen is at its end: nothing more until the key is let go. */
 static void ca_input_end(struct ca_buttons *keys) { keys->next_ms = INT64_MAX; }
 

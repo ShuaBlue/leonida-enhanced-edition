@@ -48,7 +48,7 @@ static size_t check_rows(const struct pline *lines, size_t count, int deferred) 
 }
 
 static int uses_shared_data(const struct pline *p) {
-    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC || p == gFC || p == gMR;
+    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gCAK || p == gSN || p == gSS || p == gNC || p == gFC || p == gMR;
 }
 
 static void check_shared(void) {
@@ -56,14 +56,14 @@ static void check_shared(void) {
     for (size_t i = 0; i < COUNT(GROUPS); ++i) {
         const struct pgroup *g = &GROUPS[i];
         if (!uses_shared_data(g->l)) continue;
-        assert(g->l != g_names || g->n == 126);
+        assert(g->l != g_names || g->n == 128);
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
     reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1) +
                 check_rows(gCAL, COUNT(gCAL), 1);
     total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR) + COUNT(gCAL);
-    assert(total == 179 && reserved == 150);
+    assert(total == 183 && reserved == 153);
     printf("Shared settings, filter, dismemberment, World rows and cash screens: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }
@@ -73,7 +73,7 @@ static void check_port(void) {
     assert(!ported(NULL));
     assert(!supported_setting(&(struct pgroup){"Unknown", 0, 0, NULL}));
     assert(!supported_setting(&(struct pgroup){"Weather fix", 0, 1, NULL}));
-    assert(COUNT(GROUPS) == 39);
+    assert(COUNT(GROUPS) == 40);
     assert(ported(g_names) && ported(gGY) && ported(gSN) && ported(gSS));
     size_t active = 0;
     for (size_t i = 0; i < COUNT(GROUPS); i++) {
