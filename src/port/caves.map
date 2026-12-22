@@ -53,6 +53,7 @@ own    | 0xE802480 | 0xE8024C0   | Custom radio           |          | stay
 own    | 0xE802600 | 0xE802C00   | Custom radio           |          | player
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap
 own    | 0xE802C80 | 0xE802CA0   | Custom radio           |          | wave player
+own    | 0xE802CA0 | 0xE802CB0   | Custom radio           |          | icon hook: the cave behind it, sceKernelUsleep
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | icon selection
 own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | selection and state
 own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | button and text
