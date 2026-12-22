@@ -29,7 +29,7 @@
 
 bits 64
 %ifndef CAVE
-%define CAVE 0x8ECB000
+%define CAVE 0xE818000
 %endif
 org CAVE
 %define RVA(x) ($$ + (x) - CAVE)

@@ -30,6 +30,11 @@ World weather and time rows stay excluded. Their 15 donor edits live only in
 The [new memory map](caves.map) covers this build. External mod overlaps
 reported by `--compat` apply only to the [old map](../caves.map) of 01.002.001.
 
+Other mods use the same gaps at the end of the code. Before writing, a group whose place holds another mod's code is
+left out, and the player is told which one. While the game runs, [cave_guard.h](../cave_guard.h) looks once a second
+and takes our hooks out when a mod switched on later wrote over the code they jump to. Freecam runs from the own
+memory block, and 120 Hz and the block's loader from a gap the known CheatRunner cheats leave free.
+
 ## Offline checks
 
 Run from the repository root in a Linux build environment with Python 3,
@@ -62,16 +67,16 @@ group to its `LIVE` table when a row starts switching it live.
 After a change to the rows in `tabrows.py`, the same command with `--write src/patches.h` instead of `--verify`
 puts the tab data, the row defines and the row list pointer into patches.h and then verifies them.
 
-The comparison covers 135 candidate rows, six pacing rows and two alternate
-vignette rows. Of those, 132 have original bytes in the target file. The
-remaining 11 expect zero-filled padding at the end of the code segment.
+The comparison covers 132 candidate rows, six pacing rows and two alternate
+vignette rows. Of those, 130 have original bytes in the target file. The
+remaining 10 expect zero-filled padding at the end of the code segment.
 Only a live check can confirm that padding. Some options share addresses,
 so the row count includes repeats. The assembly check compares rebuilt bytes
 with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
-The seven deferred settings that use the shared block, the colour filter and
-Dismemberment have a separate check. Of 157 rows, 22 have file bytes and 135 expect runtime
+The eight deferred settings that use the shared block, the colour filter and
+Dismemberment have a separate check. Of 160 rows, 24 have file bytes and 136 expect runtime
 storage. For the 15 excluded World rows, 13 compare directly and two check
 zero placeholders for relocated pointers. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline

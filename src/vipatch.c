@@ -438,10 +438,10 @@ static int fov_write(int t, int p) {               /* two u32 writes + read back
 #define OWN_TEST  0xE83F000u                  /* exec test stub (13 B), its counter at +0x100 (last page of the block) */
 #define OWN_MARK  0xE83F200u                  /* u64 OWN_MAGIC: written only after a passed exec test in this game */
 #define OWN_MAGIC 0x4b4f4b434f4c424full       /* "OBLOCKOK" */
-#define OL_CAVE   0x8EC9380u                  /* asm/ownload.asm */
+#define OL_CAVE   0x8ECA500u                  /* asm/ownload.asm */
 #define OL_SITE   0x8389FC2u                  /* CPad::Update after scePadReadState (the Gyro aim site) */
 #define OL_S      0xE6E1E00u                  /* {u64 mmap, u32 req, u32 prot, u64 result} */
-static const char OL_HEX[] = "5051b801000000b903000000f00fb10d748a81055958755b50515256574150415141524153554889e54883e4f0488d3d4c6c9305be000004008b154d8a8105b9125000004983c8ff4531c9ff152f8a8105488905388a8105c705268a8105020000004889ec5d415b415a415941585f5e5a595883bbb005000000e9ca0b4cff";
+static const char OL_HEX[] = "5051b801000000b903000000f00fb10df47881055958755b50515256574150415141524153554889e54883e4f0488d3dcc5a9305be000004008b15cd788105b9125000004983c8ff4531c9ff15af788105488905b8788105c705a6788105020000004889ec5d415b415a415941585f5e5a595883bbb005000000e94afa4bff";
 static const uint8_t OL_ORIG[7] = { 0x83, 0xbb, 0xb0, 0x05, 0x00, 0x00, 0x00 };   /* cmp dword [rbx+0x5b0], 0 */
 static int g_own;                             /* 1 = the block is in this game process */
 static int g_tab_ready, g_stations_ready;     /* corresponding group confirmed in this game */
@@ -458,6 +458,7 @@ static int g_own_claimed;                     /* 1 = the pad thread took the las
    every write and in every wait it checks that the game is still the same process, so it never writes through the
    page tables of a game that closed (review 2b S2). game_loop sees g_own_gone and resets. */
 static int g_own_gone;
+static int g_ol_taken;   /* another mod's code is in the loader's place (cleared with g_own) */
 static int own_gone(pid_t pid) {
     if (!g_own_gone && proc_cr3(pid) != g_cr3) { g_own_gone = 1; lg("The game closed or changed while Leonida wrote to it: stopped"); }
     return g_own_gone;
@@ -481,7 +482,7 @@ static int own_load(pid_t pid, uint64_t base, uint64_t mm, uint32_t prot, uint64
         lg("Own block: pad site %x is not original (an older Gyro aim or another tool): no block", OL_SITE); return OWN_NEVER;
     }
     if (phys_rw(base + OL_CAVE, cur, (size_t)n, 0)) { lg("Own block: loader cave %x not readable", OL_CAVE); return OWN_LATER; }
-    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); return OWN_NEVER; }
+    for (int i = 0; i < n; i++) if (cur[i] && cur[i] != cave[i]) { lg("Own block: loader cave %x not free", OL_CAVE); g_ol_taken = 1; return OWN_NEVER; }
     struct { uint64_t fn; uint32_t req, prot; uint64_t res; } st = { mm, 0, prot, 0 };
     uint32_t req = 1;
     if (own_gone(pid)) return OWN_LATER;
@@ -531,7 +532,7 @@ static int own_ensure(pid_t pid, uint64_t base) {
     static uint8_t page[0x4000];
     uint64_t blk = base + OWN_RVA, mm = 0, r = (uint64_t)-1;
     int touch = 1;                                /* 0 = an earlier run's block: its pages are present, its content kept */
-    g_own = 0; g_own_gone = 0;
+    g_own = 0; g_own_gone = 0; g_ol_taken = 0;
     if (!g_own_mapped) {
         /* an earlier payload run made it: every page of the block is present (written once at creation). Checked with
            the page walk: kernel_proc_copyout also "succeeds" on an unmapped address (console, 2026-12-02). */
@@ -698,6 +699,7 @@ static int live_write(const struct pline *l, int n, int on) {
     return r;
 }
 static int cfg_index(const char *name) { for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, name)) return i; return -1; }
+#include "cave_guard.h"
 static int nocase_n(const char *a, const char *b, size_t n) {   /* no strncasecmp import on the PS5 */
     for (size_t i = 0; i < n; i++) { char x = a[i], y = b[i]; if (x >= 'A' && x <= 'Z') x |= 0x20; if (y >= 'A' && y <= 'Z') y |= 0x20; if (x != y || !x) return 0; }
     return 1;
@@ -988,7 +990,7 @@ static void mb_tick(void) {
    host/shellcode/user_videoout_120hz.cpp): sceVideoOutOpen is hooked, then IsOutputSupported / ConfigureOutput(handle, 15).
    The early screen-open method follows HSgod's research. */
 #define HZ_GOT  0xA346AF8u          /* GOT slot: sceVideoOutOpen */
-#define HZ_CAVE 0x8ECBE00u
+#define HZ_CAVE 0x8ECA400u
 #define HZ_S    0xE6E3E80u          /* bss: real, isp, cfg (u64), stat, r1, r2, handle (u32) */
 static int g_hz_state; static int64_t g_hz_t0; static uint32_t g_hz_nre;
 static const char *g_hz_off;   /* why 120 Hz cannot come on in this launch; NULL = it can (or not known yet) */
@@ -1033,7 +1035,12 @@ static void hz_install(pid_t pid, uint64_t base) {
     }
     uint64_t v[3] = { slot, (uint64_t)isp, (uint64_t)cfg }; uint32_t z[5] = {0}; uint64_t chk = 0;
     int st = lines_state(gHZ, 1);
-    if (st != S_ORIG && st != S_DONE) { lg("120 Hz: cave area not free (state %d)", st); return; }
+    if (st != S_ORIG && st != S_DONE) {
+        lg("120 Hz: cave area not free (state %d)", st);
+        if (st == S_MIXED) taken_note("120 Hz");
+        g_hz_off = "another mod's code is in its place";
+        return;
+    }
     if ((st == S_ORIG && lines_write(gHZ, 1, 1)) || phys_rw(base + HZ_S, v, 24, 1) || phys_rw(base + HZ_S + 24, z, sizeof z, 1)) { lg("120 Hz: cave/bss write failed"); return; }
     if (phys_rw(base + HZ_GOT, &cave, 8, 1) || phys_rw(base + HZ_GOT, &chk, 8, 0) || chk != cave) { lg("120 Hz: GOT write failed"); return; }
     if (g_found_running)   /* loaded in the first seconds of a launch: the hook's own report says whether it was in time */
@@ -1094,6 +1101,16 @@ static void fps40_in(void) {
 static int hz_installed(void) {
     uint64_t slot = 0;
     return !phys_rw(g_base + HZ_GOT, &slot, 8, 0) && slot == g_base + HZ_CAVE && lines_state(gHZ, 1) == S_DONE;
+}
+/* Another mod wrote over the hook after the game opened its screen: the slot goes back to the game's own function, so
+   the next screen open cannot run into the other code. The output stays at 120 Hz. */
+static void hz_guard(void) {
+    uint64_t slot = 0, real = 0;
+    if (phys_rw(g_base + HZ_GOT, &slot, 8, 0) || slot != g_base + HZ_CAVE) return;
+    int st = lines_state(gHZ, 1);
+    if (st == S_DONE || st == S_FAIL || phys_rw(g_base + HZ_S, &real, 8, 0) || !real) return;
+    int r = phys_rw(g_base + HZ_GOT, &real, 8, 1);
+    lg("120 Hz: another mod wrote over the screen hook: hook taken out rc %d", r);
 }
 /* 120 Hz could not be set up after the game started: say why; 40 FPS, if it waited for 120 Hz, stays out */
 static void hz_failed(const char *why) {
@@ -3698,7 +3715,7 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC ? live_write(g->l, g->n, 1) : apply_group(g_base, g))) {
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC ? live_write(g->l, g->n, 1) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
             if (g->l == g_names && g_own) tab_why = st == S_MIXED ? "another mod changed its memory" : "its memory could not be read or written";
             bad++; continue;
@@ -3709,8 +3726,9 @@ static void own_tick(void) {
     }
     if (g_stations_ready && radio_wanted()) player_restart();   /* the station, playback and controls need no tab */
     if (ok) { memset(g_tog_last, 0xff, sizeof g_tog_last); memset(g_or_last, 0xff, sizeof g_or_last); }   /* LEONIDA rows show the new state */
-    if (!g_own && tab_on) notify("LEONIDA tab not available this game: its memory block could not be made, so the mods "
-                                 "that use the block are off too (see payload.log).");
+    if (!g_own && tab_on) notify("LEONIDA tab not available this game: %s, so the mods that use its memory block are off "
+                                 "too (see payload.log).", g_ol_taken ? "another mod's code (a cheat?) is in the place its loader needs"
+                                                                      : "its memory block could not be made");
     else if (!g_own) notify("own memory block failed (see payload.log): the mods that use it are off this game.");
     else if (tab_why) notify("LEONIDA tab not available this game: %s.%s", tab_why,
                              bad > 1 ? " Some other patches could not be added either (see payload.log)." : "");
@@ -3746,6 +3764,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     rf_reset(); g_rf_nundo = 0;
     wf_reset();
     ca_reset();
+    g_guard_told = 0;
     for (;;) {
         int64_t t0 = now_ms();
         if (find_gta() != g_pid || proc_cr3(g_pid) != g_cr3) break;
@@ -3757,6 +3776,8 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         }
         if (g_own_pending) own_tick();
         if (g_own_gone) break;                         /* the set-up saw the game close: no tick may walk its page tables */
+        guard_tick();
+        hz_guard();
         rain_tick();   /* data only, checks the filtered Rain fix setting */
         wf_tick();     /* also checks the filtered Weather fix setting */
         hz_tick();
@@ -3839,6 +3860,7 @@ static int patch_game(uint64_t base, int n) {
        game's save test mount (about 8 s after launch; console test 1, CE-108255-1 at Close Game), so no other group,
        mixed or not yet loaded, may hold it up. */
     int64_t w0 = now_ms(), mixed_since = -1;
+    uint32_t taken[48] = {0};      /* a cave with another mod's code: it will not change, so nothing waits for it */
     while (now_ms() - w0 < 60000) {
         if (proc_cr3(g_pid) != g_cr3) return -1;
         int fail = 0, mixed = 0;
@@ -3850,7 +3872,8 @@ static int patch_game(uint64_t base, int n) {
                 xi = i; xr = apply_group(base, &GROUPS[i]); xage = gta_age_ms();
                 if (!xr) { st[i] = S_DONE; lg("%s: applied, first (%lld ms after GTA started)", GROUPS[i].name, (long long)xage); }
             }
-            fail |= st[i] == S_FAIL; mixed |= st[i] == S_MIXED;
+            if (st[i] == S_MIXED) taken[i] = cave_foreign(base, &GROUPS[i]);
+            fail |= st[i] == S_FAIL; mixed |= st[i] == S_MIXED && !taken[i];
         }
         if (!fail && !mixed) break;
         if (fail || !mixed) mixed_since = -1;
@@ -3900,6 +3923,11 @@ static int patch_game(uint64_t base, int n) {
             else notify("40 FPS left out: it needs 120 Hz (%s). The game runs at 30.", g_hz_off);
             continue;
         }
+        if (st[i] == S_MIXED && taken[i]) {
+            lg("%s: SKIPPED (another mod's code is in its place, rva %x)", g->name, taken[i]);
+            taken_note(g->name);
+            skipped++; continue;
+        }
         if (st[i] != S_ORIG) {
             if (st[i] == S_MIXED && group_state(base, g) == S_MIXED && g_odd_rva)
                 lg("%s: SKIPPED (bytes are not " GAME_VERSION " originals, state 2: rva %x is neither original nor ours)", g->name, g_odd_rva);
@@ -3922,6 +3950,7 @@ static int patch_game(uint64_t base, int n) {
     else if (!ok && already) notify("%d patches already in place (an earlier run patched this game)", already);
     else notify("%d patches applied", ok + already);
     lg("done: %d applied, %d already, %d skipped, %d later", ok, already, skipped, later);
+    taken_tell();
     if (g_late_note[0]) notify("started after GTA, so %s. See payload.log.", g_late_note);   /* the PS5 toast is short */
     return 0;
 }

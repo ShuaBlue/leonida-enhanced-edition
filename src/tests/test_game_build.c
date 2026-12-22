@@ -51,7 +51,7 @@ static size_t check_rows(const struct pline *lines, size_t count, int deferred) 
 /* The World controls are reference data only. Two fields are populated
    by the game's relocations and have zero placeholders in the file. */
 static int uses_shared_data(const struct pline *p) {
-    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC;
+    return p == g_names || p == gGY || p == gCRG || p == gCA || p == gSN || p == gSS || p == gNC || p == gFC;
 }
 
 static void check_shared(void) {
@@ -72,7 +72,7 @@ static void check_shared(void) {
     total += COUNT(gCFS);
     reserved += check_rows(gDM, COUNT(gDM), 1);
     total += COUNT(gDM);
-    assert(total == 157 && reserved == 135);
+    assert(total == 160 && reserved == 136);
     assert(COUNT(world_rows) == 15);
     for (size_t i = 0; i < COUNT(world_rows); ++i) {
         struct pline row = world_rows[i];
@@ -109,7 +109,7 @@ static void check_port(void) {
         groups++;
         rows += g->n;
     }
-    assert(groups == 27 && rows == 135);
+    assert(groups == 26 && rows == 132);
     assert(active + ported(gCFS) + ported(gDM) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);
