@@ -645,6 +645,7 @@ static const struct vtog TOG[] = {
 static int g_tog_last[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 static int cfg_index(const char *name) { for (int i = 0; i < (int)(sizeof GROUPS / sizeof GROUPS[0]); i++) if (!strcmp(GROUPS[i].name, name)) return i; return -1; }
 #include "live_code.h"
+#include "names_site.h"
 #include "cave_guard.h"
 static int nocase_n(const char *a, const char *b, size_t n) {   /* no strncasecmp import on the PS5 */
     for (size_t i = 0; i < n; i++) { char x = a[i], y = b[i]; if (x >= 'A' && x <= 'Z') x |= 0x20; if (y >= 'A' && y <= 'Z') y |= 0x20; if (x != y || !x) return 0; }
@@ -1491,12 +1492,8 @@ static void rc_ui_entry(uint64_t obj, uint32_t tpl_hash) {
    v2: the cave itself writes "Custom\0" into that object's string right away (same checks: vtable GAME_TEXT_VTABLE, >= 7
    chars; counter 0xE6E318C), so the first wheel view already reads "Custom". rc_fast (250 ms) then re-checks (or writes
    it if the cave did not) and puts the site back to the payload names jump. Other keys go to the names cave as before. */
-#define CAP_CAVE  0xE802300u     /* own memory block */
 #define CAP_RES   0xE6E3180u
-#define CAP_SITE  0x1E19C40u
 static const char CAP_HEX[] = "81fe864409fd7405e9f36401004883ec08e8900000004883c408ff05680eeeff488905590eeeff4885c07479515231c9488b140850488d05540eeeff488914085883c10883f93072e7488b1031c950488b040a52488d15650eeeff4889040a5a5883c10883f94072e5488d0da01ab1fb483908752e488b50084885d2742531c9803c0a00741dffc183f90772f3c7024375737466c742046f6dc6420600ff05e90deeff5a59c3554889e541574156e9957861f3";
-static const uint8_t CAP_SITE_PAY[8] = { 0xe9, 0xbb, 0xeb, 0x9f, 0x0c, 0x90, 0x90, 0x90 };   /* payload names jump */
-static const uint8_t CAP_SITE_NEW[8] = { 0xe9, 0xbb, 0x86, 0x9e, 0x0c, 0x90, 0x90, 0x90 };   /* site -> CAP_CAVE */
 static int g_rc_cap;                          /* 0 off, 1 waiting for the wheel, 2 done */
 static int rc_cap_reuse(void);
 static void rc_cap_install(void) {
@@ -1513,7 +1510,7 @@ static void rc_cap_install(void) {
     for (size_t i = 0; i < sizeof cur; i++) if (cur[i] && cur[i] != cave[i]) { lg("Radio: capture cave area 0x%x not free: name capture skipped", CAP_CAVE); return; }
     static const uint8_t z[0x80];
     if (phys_rw(g_base + CAP_RES, (void *)z, sizeof z, 1) || phys_rw(g_base + CAP_CAVE, cave, sizeof cave, 1) ||
-        phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_NEW, 8, 1)) { lg("Radio: capture install write failed"); phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1); return; }
+        phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_NEW, 8, 1)) { lg("Radio: capture install write failed"); names_site_back(g_base); return; }
     g_rc_cap = 1;
     lg("Radio: name capture in (site 0x%x -> 0x%x): waiting for the wheel to ask key fd094486", CAP_SITE, CAP_CAVE);
 }
@@ -1522,7 +1519,7 @@ static void rc_cap_poll(void) {
     uint32_t hits = 0; uint64_t obj = 0;
     if (phys_rw(g_base + CAP_RES + 8, &hits, 4, 0) || !hits) return;
     phys_rw(g_base + CAP_RES, &obj, 8, 0);
-    phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);   /* site back to the payload names jump first */
+    names_site_back(g_base);                      /* site back to the payload names jump first */
     g_rc_cap = 2;
     uint64_t vt = 0, str = 0; char old[64] = {0};
     if (!obj || rc_rd(obj, &vt, 8) || rc_rd(obj + 8, &str, 8) || !str || rc_rd(str, old, sizeof old - 1)) {
@@ -2533,7 +2530,6 @@ static void lv_tick(void) {
    4. How the picture reaches the wheel without touching the game's icon slots: "Own VI icon v3" below. */
 #include "ri_icon.h"
 #include "ri_iconhook.h"
-#define RI_ICONHOOK 0x8ECAE70u     /* stays in the eboot cave: moved to the own block, the game closed when the wheel was scrolled (console 2026-12-02); it starts a game thread (icon_worker) */
 #define RI_IC       0xE6E2E50u                 /* {u32 req, u32 done, u64 img, u64 tm, u64 pthread_create, u64 tex} 0x28 B */
 #define RI_HAL_A    0xAEE73D0u                 /* bss pointers to the two UI HALs; HAL +0x9E80 = texture manager */
 #define RI_HAL_B    0xAEE73D8u
@@ -2549,8 +2545,8 @@ static int tex_dims_ok(uint64_t t, int want128) {
     return want128 ? wh[0] == 0x80 && wh[1] == 0x80 : wh[0] >= 1 && wh[0] <= 4096 && wh[1] >= 1 && wh[1] <= 4096;
 }
 static void ic_site_back(void) {             /* text lookup site back to the names jump (only if it is ours) */
-    uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
-    if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && site[0] == 0xe9 && !memcmp(site + 1, &rel, 4)) phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
+    uint8_t site[8];
+    if (!phys_rw(g_base + CAP_SITE, site, 8, 0) && !memcmp(site, CAP_SITE_ICON, 8)) names_site_back(g_base);
 }
 static int ic_cave_ours(void) {
     uint8_t cave[RI_ICONHOOK_LEN], cur[RI_ICONHOOK_LEN];
@@ -2559,10 +2555,9 @@ static int ic_cave_ours(void) {
 }
 static int ic_site_hook(void) {
     if (!ic_cave_ours()) { lg("Radio icon: another mod wrote over its hook: The Vault icon stays"); return -1; }
-    uint8_t site[8]; int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5));
-    uint8_t hj[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 }; memcpy(hj + 1, &rel, 4);
+    uint8_t site[8];
     if (phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) { lg("Radio icon: text lookup site is not the payload names jump: The Vault icon stays"); return -1; }
-    return phys_rw(g_base + CAP_SITE, hj, 8, 1);
+    return phys_rw(g_base + CAP_SITE, (void *)CAP_SITE_ICON, 8, 1);
 }
 /* The icon hook is in the text tail, and every text lookup runs it while it has the site: once a second, as guard_tick. */
 static void ic_guard(void) {
@@ -3811,22 +3806,6 @@ static pid_t wait_game(void) {
         if (pid > 0) return pid;
         usleep(20000);
     }
-}
-
-/* The text lookup site CAP_SITE (one of the tab's lines) is the payload names jump, except while the radio borrows it:
-   the one-shot name capture (CAP_SITE_NEW) or the icon hook (jump to RI_ICONHOOK). A payload killed in that window
-   (restart, Payload Manager) leaves the borrowed jump in the game: the tab then read as "not originals" (60 s wait,
-   tab skipped) and the radio found the site taken (no name capture, The Vault icon; console test 1, 2026-12-17). The
-   run that borrowed it is gone, so the site goes back to the names jump before anything is checked. Only these two
-   exact jumps of ours are touched; the caves they point to stay as they are. */
-static void names_site_reset(uint64_t base) {
-    uint8_t site[8], icon[8] = { 0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
-    int32_t rel = (int32_t)(RI_ICONHOOK - (CAP_SITE + 5)); memcpy(icon + 1, &rel, 4);
-    if (phys_rw(base + CAP_SITE, site, 8, 0)) { lg("Radio: text lookup site %x not readable: not checked for an earlier run's jump", CAP_SITE); return; }
-    const char *what = !memcmp(site, CAP_SITE_NEW, 8) ? "name capture" : !memcmp(site, icon, 8) ? "icon hook" : NULL;
-    if (!what) return;
-    int r = phys_rw(base + CAP_SITE, (void *)CAP_SITE_PAY, 8, 1);
-    lg("Radio: an earlier run's %s was still on the text lookup site: back to the names jump rc %d", what, r);
 }
 
 static int patch_game(uint64_t base, int n) {
