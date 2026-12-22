@@ -1,0 +1,254 @@
+/* The cash steps from pad to amount: the real pad hook (the bytes in patches.h, run here), the payload's step code and
+   a model of the ATM's script code (UI module 0x1EA297, 0x88B4E and Confirm 0x1EAA90, notes/ee210-cash.md), frame by
+   frame. The rule under test: what Confirm would pay is always what the screen shows. */
+#define _GNU_SOURCE
+#include <assert.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/types.h>
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "patches.h"
+
+/* ---- what vipatch.c gives cash.h */
+enum { S_ORIG, S_DONE, S_MIXED, S_FAIL };
+#define IMAGE 0xE840000u
+static uint8_t *image, heap[0x4000] __attribute__((aligned(0x4000)));
+static uint64_t g_base;
+static pid_t g_pid = 1;
+static int g_own_gone, notes, verbose;
+static char note[256];
+static int64_t now;
+static int64_t now_ms(void) { return now; }
+static void lg(const char *f, ...) { va_list a; if (!verbose) return; va_start(a, f); printf("%6lld ", (long long)now); vprintf(f, a); puts(""); va_end(a); }
+static void notify(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(note, sizeof note, f, a); va_end(a); notes++; }
+static int phys_rw(uint64_t a, void *v, size_t n, int write) {
+    if (!(a >= g_base && a + n <= g_base + IMAGE) && !(a >= (uint64_t)heap && a + n <= (uint64_t)heap + sizeof heap)) return -1;
+    memcpy(write ? (void *)a : v, write ? v : (void *)a, n);
+    return 0;
+}
+static int own_site_write(pid_t pid, uint64_t a, const void *b, size_t n) { (void)pid; return phys_rw(a, (void *)b, n, 1); }
+static void hex(const char *h, uint8_t *b, int n) { for (int i = 0; i < n; i++) { unsigned v; sscanf(h + 2 * i, "%2x", &v); b[i] = (uint8_t)v; } }
+static int lines_state(const struct pline *l, int n) {
+    int done = 0, orig = 0; uint8_t b[2048];
+    for (int i = 0; i < n; i++) {
+        hex(l[i].new_, b, l[i].n); done += !memcmp(b, image + l[i].rva, l[i].n);
+        hex(l[i].orig, b, l[i].n); orig += !memcmp(b, image + l[i].rva, l[i].n);
+    }
+    return done == n ? S_DONE : orig == n ? S_ORIG : S_MIXED;
+}
+static int lines_write(const struct pline *l, int n, int on) { for (int i = 0; i < n; i++) hex(on ? l[i].new_ : l[i].orig, image + l[i].rva, l[i].n); return 0; }
+static int live_state(const struct pline *l, int n) { int s = lines_state(l, n); return s == S_DONE ? 1 : s == S_ORIG ? 0 : -1; }
+static int live_write(const struct pline *l, int n, int on) { return lines_write(l, n, on); }
+static int32_t pad_read(int32_t handle, uint8_t *data);
+static int kernel_dynlib_handle(pid_t pid, const char *name, uint32_t *h) { (void)pid; (void)name; *h = 1; return 0; }
+static intptr_t kernel_dynlib_dlsym(pid_t pid, uint32_t h, const char *name) { (void)pid; (void)h; (void)name; return (intptr_t)pad_read; }
+#include "cash.h"
+
+/* ---- the player */
+enum { DOWN = 0x40, UP = 0x10, CIRCLE = 0x2000, CROSS = 0x4000 };
+static struct { uint32_t buttons; uint8_t y, l2, r2; } hand;
+static int system_has_pad;
+static int32_t pad_read(int32_t handle, uint8_t *d) {
+    assert(handle == 7);
+    memset(d, 0, 0x20);
+    d[4] = d[6] = d[7] = 0x80; d[5] = 0x80;
+    if (system_has_pad) { d[3] = 0x80; return 0; }
+    memcpy(d, &hand.buttons, 4);
+    d[5] = hand.y; d[8] = hand.l2; d[9] = hand.r2;
+    return 0;
+}
+static void let_go(void) { hand.buttons = 0; hand.y = 0x80; hand.l2 = hand.r2 = 0; }
+static void press(uint32_t b) { let_go(); hand.buttons = b; if (b & CA_L2) hand.l2 = 255; if (b & CA_R2) hand.r2 = 255; }
+
+/* ---- the game */
+enum { OBJ = 0x100, SHOWN = 0x200, ATM_CLASS = 0x1000, STEP_CLASS = 0x1100 };
+static int32_t *at(size_t o) { return (int32_t *)(heap + o); }
+static int32_t screen, paid;              /* what the ATM shows, what Confirm paid (0 = nothing) */
+static uint32_t seen, handled;            /* the buttons of the game's last pad read, and of its last frame */
+static uint8_t stick;
+static int presses[32];                   /* new presses the game saw, per button bit */
+static int64_t deaf_until;                /* the ATM ignores input after a system dialog */
+static int focus(void) { return heap[OBJ + 0x81]; }
+static int32_t to_pay(void) { return *at(SHOWN + (*at(OBJ + 0x64) == 4 ? 0x30 : 0x38)); }
+static void set_amount(int32_t v) {       /* 0x88B4E: controller, widget, arrows, and tell the screen */
+    *at(OBJ + 0x68) = v; *at(SHOWN + (*at(OBJ + 0x64) == 4 ? 0x30 : 0x38)) = v;
+    int32_t max = *at(OBJ + 0x64) == 4 ? ca_min(*at(OBJ + 0x54), *at(OBJ + 0x58)) : ca_min(*at(OBJ + 0x50), *at(OBJ + 0x5C));
+    heap[SHOWN + 0x21] = v > ca_min(10, max); heap[SHOWN + 0x22] = v < max;
+    screen = v;
+}
+static void atm_step(uint32_t b) {        /* 0x1EA297 */
+    static const int32_t sizes[] = { 1, 1, 1, 10, 100, 1000, 10000 };
+    int32_t t = (int32_t)now + 100000, dir = !(b & CA_LEFT) == !(b & CA_RIGHT) ? 0 : b & CA_LEFT ? -1 : 1, step = 1;
+    if (!focus()) return;
+    if (*at(OBJ + 0x78) != dir) {
+        *at(OBJ + 0x6C) = dir ? t : 0; *at(OBJ + 0x78) = dir; *at(OBJ + 0x7C) = 200; *at(OBJ + 0x74) = 0;
+    }
+    if (!dir) return;
+    int32_t held = t - *at(OBJ + 0x6C), max = *at(OBJ + 0x64) == 4 ? ca_min(*at(OBJ + 0x54), *at(OBJ + 0x58)) : ca_min(*at(OBJ + 0x50), *at(OBJ + 0x5C));
+    if (held >= 500) {
+        *at(OBJ + 0x7C) -= (*at(OBJ + 0x7C) - 15) / 60;
+        step = sizes[held / 1000 > 6 ? 6 : held / 1000];
+    }
+    if (t - *at(OBJ + 0x74) <= *at(OBJ + 0x7C) && *at(OBJ + 0x74)) return;
+    *at(OBJ + 0x74) = t;
+    int32_t v = *at(OBJ + 0x68) + step * dir, min = ca_min(10, max);
+    set_amount(v < min ? min : v > max ? max : v);
+}
+static void frame_pad(void) {
+    uint8_t d[0x20];
+    int32_t (*read)(int32_t, uint8_t *);
+    memcpy(&read, image + CA_GOT, 8);
+    assert(read(7, d) == 0);
+    uint32_t b;
+    memcpy(&b, d, 4);
+    if (d[3] & 0x80) b = 0;
+    for (int i = 0; i < 31; i++) presses[i] += (b & ~seen) >> i & 1;
+    seen = b; stick = d[5];
+}
+static void frame_script(void) {
+    *(int32_t *)(image + 0xE6B5D30) = (int32_t)now + 100000;
+    if (now >= deaf_until) {              /* events come before the frame's step code */
+        if ((seen & DOWN) || stick > 200) heap[OBJ + 0x81] = 0;
+        if ((seen & UP) || stick < 50) heap[OBJ + 0x81] = 1;
+        if ((seen & ~handled & CROSS) && !focus()) paid = to_pay();
+        atm_step(seen);
+    }
+    handled = seen;
+    /* the rule: whatever the player does next, Confirm pays what the screen shows */
+    if (!focus() && to_pay() != screen) {
+        fprintf(stderr, "Confirm would pay $%d, the screen shows $%d\n", to_pay(), screen);
+        assert(to_pay() == screen);
+    }
+}
+
+/* ---- one ms at a time; the frame's pad read and its script code are apart, so the payload runs in between */
+static int frame_ms = 16, nap_ms = 4, alive = 1;
+static void run(int ms) {
+    for (; ms > 0; ms--) {
+        now++;
+        if (now % frame_ms == 0) frame_pad();
+        if (now % frame_ms == frame_ms * 2 / 5) frame_script();
+        if (alive && now % nap_ms == 0) ca_fast();
+        if (alive && now % 50 == 0) ca_tick();
+    }
+}
+static void put64(uint64_t a, uint64_t v) { assert(!phys_rw(a, &v, 8, 1)); }
+static void open_atm(int mode, int32_t amount) {   /* wallet 0 of 20,000, bank 44,144, or the other way round */
+    memset(heap, 0, sizeof heap); memset(presses, 0, sizeof presses);
+    let_go(); seen = handled = 0; stick = 0x80; paid = 0; deaf_until = 0; system_has_pad = 0; alive = 1;
+    put64((uint64_t)heap + OBJ, (uint64_t)heap + ATM_CLASS); put64((uint64_t)heap + SHOWN, (uint64_t)heap + STEP_CLASS);
+    put64((uint64_t)heap + OBJ + 0x48, (uint64_t)heap + SHOWN);
+    for (int i = CA_C_ATM; i <= CA_C_ATM_STEP; i++) {
+        uint64_t rec = (uint64_t)heap + (i == CA_C_ATM ? ATM_CLASS : STEP_CLASS);
+        put64(rec + 0x10, CA_CLS[i].h1); put64(rec + 0x18, CA_CLS[i].h2);
+    }
+    *at(OBJ + 0x64) = mode; heap[OBJ + 0x80] = heap[OBJ + 0x81] = heap[SHOWN + 0x20] = 1;
+    *at(OBJ + (mode == 4 ? 0x54 : 0x50)) = 20000; *at(OBJ + (mode == 4 ? 0x58 : 0x5C)) = 44144;
+    set_amount(amount);
+    put64(g_base + CA_HEAP_PTR, (uint64_t)heap); put64(g_base + CA_HEAP_SZ, sizeof heap);
+    int r = ca_on();
+    assert(r == 0 || r == 1);
+    g_ca.vm = (struct ca_vm){ .heap = (uint64_t)heap, .size = sizeof heap };
+    g_ca.vm.cls[CA_C_ATM] = (uint64_t)heap + ATM_CLASS; g_ca.vm.cls[CA_C_ATM_STEP] = (uint64_t)heap + STEP_CLASS;
+    assert(!ca_note((uint64_t)heap + OBJ));
+    run(200);
+    assert(g_ca.drive);
+}
+static void tap(uint32_t b, int32_t want) {
+    press(b); run(60); let_go(); run(300);
+    if (screen != want) fprintf(stderr, "$%d on screen, $%d wanted\n", screen, want);
+    assert(screen == want && to_pay() == want && g_ca.drive);
+}
+
+/* Review 1, B1: R2 (or another step key) held at $5,000 and the focus moved down to Confirm in the middle of a step */
+static void test_leave_the_box(void) {
+    static const uint32_t keys[] = { CA_R2, CA_L2, CA_R1, CA_L1, CA_RIGHT };
+    for (int stick = 0; stick < 2; stick++) for (int k = 0; k < 5; k++) for (int after = 1; after < 200; after++) {
+        open_atm(4, 5000);
+        press(keys[k]); run(after);
+        if (stick) hand.y = 255; else hand.buttons |= DOWN;
+        run(150); let_go(); run(100);
+        press(CROSS); run(50); let_go(); run(50);
+        assert(!paid || paid == screen);
+        run(500);
+        assert(to_pay() == screen);
+    }
+}
+static void test_taps(void) {
+    for (int mode = 2; mode <= 4; mode += 2) {
+        open_atm(mode, 5000);
+        tap(CA_RIGHT, 5001); tap(CA_R1, 5101); tap(CA_R2, 6101); tap(CA_L2, 5101); tap(CA_L1, 5001); tap(CA_LEFT, 5000);
+        for (int i = 1; i <= 14; i++) tap(CA_R2, 5000 + 1000 * i);
+        tap(CA_R1, 19100); tap(CA_R2, 20000); tap(CA_R2, 20000); tap(CA_RIGHT, 20000);
+        for (int i = 1; i <= 19; i++) tap(CA_L2, 20000 - 1000 * i);
+        tap(CA_L2, 10); tap(CA_L1, 10); tap(CA_R1, 110);
+    }
+}
+static void test_hold(void) {
+    open_atm(4, 5000);
+    press(CA_R1); run(1000);
+    int32_t at_1s = screen;
+    assert(at_1s >= 5600 && at_1s <= 6200 && (at_1s - 5000) % 100 == 0);
+    let_go(); run(300);
+    int32_t end = screen;
+    assert(end - at_1s <= 100);
+    press(CA_R2); run(5000); let_go(); run(200);
+    assert(screen == 20000 && to_pay() == 20000 && g_ca.drive);
+}
+/* Review 1, S3: a button pressed during steps is not a new press for the game each time a step ends */
+static void test_held_buttons(void) {
+    for (int after = 1; after < 120; after += 3) {
+        open_atm(4, 5000);
+        press(CA_R2); run(after);
+        int before = presses[14];
+        hand.buttons |= CROSS; run(1500);
+        assert(presses[14] - before <= 1);
+        assert(presses[9] == 0 && presses[11] == 0);   /* the step keys never */
+        let_go(); run(100); press(CROSS); run(50);
+        assert(presses[14] - before >= 1);             /* let go and pressed again: the game's */
+    }
+    open_atm(4, 5000);                    /* the screen closes with R2 still down: not a shot afterwards */
+    press(CA_R2); run(500); heap[OBJ + 0x80] = 0; run(400);
+    assert(!g_ca.drive && presses[9] == 0 && !(seen & CA_R2));
+    let_go(); run(50); press(CA_R2); run(50);
+    assert(presses[9] == 1);
+}
+/* a payload that comes late or dies: the amount is still the game's, never past the goal, and the buttons come back */
+static void test_slow_payload(void) {
+    static const int naps[] = { 4, 9, 23, 41 };
+    for (int f = 8; f <= 33; f += 5) for (int n = 0; n < 4; n++) {
+        frame_ms = f; nap_ms = naps[n];
+        open_atm(4, 5000);
+        press(CA_R2); run(200); let_go(); run(3000);
+        assert(screen >= 5000 && screen <= 6000 && to_pay() == screen);
+    }
+    frame_ms = 16; nap_ms = 4;
+    for (int after = 1; after < 60; after++) {
+        open_atm(4, 5000);
+        press(CA_R2); run(after); alive = 0; run(300 * 16 + 100); let_go(); run(50);
+        assert(to_pay() == screen && screen >= 5000 && screen <= 6000);
+        press(CROSS); run(50);
+        assert(presses[14] == 1);
+    }
+}
+
+int main(int argc, char **argv) {
+    (void)argv;
+    verbose = argc > 1;
+    image = mmap(NULL, IMAGE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    assert(image != MAP_FAILED);
+    g_base = (uint64_t)image;
+    lines_write(gCA, 1, 0); lines_write(gCAL, sizeof gCAL / sizeof gCAL[0], 0);
+    put64(g_base + CA_GOT, (uint64_t)pad_read);
+    test_leave_the_box();
+    test_taps();
+    test_hold();
+    test_held_buttons();
+    test_slow_payload();
+    puts("Cash steps from pad to amount passed");
+    return 0;
+}

@@ -60,10 +60,11 @@ static void check_shared(void) {
         reserved += check_rows(g->l, g->n, 1);
         total += g->n;
     }
-    reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1);
-    total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR);
-    assert(total == 177 && reserved == 149);
-    printf("Shared settings, filter, dismemberment and World rows: %zu file rows, %zu runtime reservations%s\n",
+    reserved += check_rows(gCFS, COUNT(gCFS), 1) + check_rows(gDM, COUNT(gDM), 1) + check_rows(gWR, COUNT(gWR), 1) +
+                check_rows(gCAL, COUNT(gCAL), 1);
+    total += COUNT(gCFS) + COUNT(gDM) + COUNT(gWR) + COUNT(gCAL);
+    assert(total == 179 && reserved == 150);
+    printf("Shared settings, filter, dismemberment, World rows and cash screens: %zu file rows, %zu runtime reservations%s\n",
            total - reserved, reserved, image ? " with target file" : "");
 }
 
@@ -90,7 +91,7 @@ static void check_port(void) {
         rows += g->n;
     }
     assert(groups == 27 && rows == 134);
-    assert(active + ported(gCFS) + ported(gDM) + ported(gWR) == COUNT(PORTED));
+    assert(active + ported(gCFS) + ported(gDM) + ported(gWR) + ported(gCAL) == COUNT(PORTED));
     padding += check_rows(gHZK, COUNT(gHZK), 0);
     padding += check_rows(g3_xml, COUNT(g3_xml), 0);
     printf("%zu candidate groups, %zu rows, %zu pacing and %zu alternate vignette rows checked\n",
