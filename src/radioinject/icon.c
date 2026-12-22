@@ -6,8 +6,9 @@
  *   (libkernel pthread_create, address from the payload). The image has no GPU texture yet (+0x10 = 0): the helper sleeps
  *   until the payload has filled its pixels, so the whole picture needs a single text lookup.
  * Request 3 (pixels are in): the helper calls the image's GetTexture (RVA 0x8E51250, vtable slot 22) with the UI texture
- *   manager (IC.tm). Off the render thread that call queues the texture and WAITS until the render thread has made it, so
- *   it must never run on a game thread (the render thread may be waiting for that thread): only our own helper waits.
+ *   manager (IC.tm). The manager names its render thread at +0x48. 0, as in every console log: the texture is made on
+ *   the calling thread. Another thread: the call queues the texture and WAITS until that thread has made it, so it must
+ *   never run on a game thread (the render thread may be waiting for that thread): only our own helper calls it.
  * Request 0 (the image is not as expected): the helper ends.
  * Game facts from the user's notes and our dump decode; our own code. Code pages are execute-only: no constants in memory.
  */
