@@ -30,7 +30,7 @@ ROW = re.compile(r'\{(0x[\da-f]+),\s*(\d+),\s*"([\da-f]+)",\s*"([\da-f]+)"\}')
 # Ultrawide site uw_tick switches, and line 5 is that site in FOV's form (uw_tick moves its rel32).
 LIVE = {
     "g3": None, "g3_xml": None, "gD": None, "g4": None, "gL": None, "gMB": None, "gNB": None, "gCS": None,
-    "gGY": None, "gRPV": None, "gAR": None, "gSS": None, "gFC": None, "gSN": None, "gCFS": None, "gW21": None,
+    "gGY": None, "gRPV": None, "gAR": None, "gSS": None, "gFC": None, "gSN": None, "gCFS": None, "gCAL": None, "gCAK": None, "gW21": None,
     "gV": [0, 1, 5], "gGD": None, "gEXD": None, "gDM": None, "gNC": None, "gWR": None, "gMM": None, "gMR": None,
 }
 

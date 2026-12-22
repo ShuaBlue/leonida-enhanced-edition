@@ -33,7 +33,7 @@ bss    | 0xE6E3180 | 0xE6E31C0   | Custom radio           |          | name capt
 bss    | 0xE6E3200 | 0xE6E32C0   | Unlock hidden settings |          | list, both pointers target 0xE6E3220
 bss    | 0xE6E3380 | 0xE6E3450   | Unlock hidden settings |          | row blocks 19 and 20
 bss    | 0xE6E3500 | 0xE6E3BE8   | Unlock hidden settings |          | row blocks 0 through 16
-bss    | 0xE6E3D00 | 0xE6E3DCC   | Unlock hidden settings |          | 51 row values (slots 4, 21, 22 and 48 inert)
+bss    | 0xE6E3D00 | 0xE6E3DD0   | Unlock hidden settings |          | 52 row values (slots 4, 21, 22 and 48 inert)
 bss    | 0xE6E3E00 | 0xE6E3E80   | Freecam                |          | state
 bss    | 0xE6E3E80 | 0xE6E3EC0   | 120 Hz                 |          | state
 bss    | 0xE6E3F20 | 0xE6E3F30   | Unlock hidden settings |          | requests
@@ -59,8 +59,8 @@ own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | button an
 own    | 0xE803600 | 0xE803640   | Offline Store notice   |          | wait
 own    | 0xE803700 | 0xE803840   | Smooth steering        |          |
 own    | 0xE803880 | 0xE803890   | Smooth steering        |          | state
-own    | 0xE803900 | 0xE803A00   | ATM cash steps         |          | pad
-own    | 0xE803A00 | 0xE803A40   | ATM cash steps         |          | state
+own    | 0xE803900 | 0xE803A80   | ATM cash steps         |          | pad
+own    | 0xE803A80 | 0xE803AC0   | ATM cash steps         |          | state
 own    | 0xE804EC0 | 0xE80B000   | Unlock hidden settings |          | tab records, row list, labels, strings, 2.0.0 row objects
 own    | 0xE810000 | 0xE810200   | Custom radio           |          | wheel labels
 own    | 0xE812000 | 0xE812080   | Dismemberment          |          | cut chance, value at +0x40
@@ -71,6 +71,10 @@ own    | 0xE818400 | 0xE818600   | World rows             |          | weather a
 own    | 0xE818600 | 0xE818640   | World rows             |          | request state
 own    | 0xE818640 | 0xE818644   | Water sun fix          |          | shaders may be patched
 own    | 0xE818800 | 0xE818980   | Unlock hidden settings |          | tab code: labels, rows, row lookup
+own    | 0xE81C000 | 0xE81C100   | ATM cash steps         |          | object hook asm/cash_alloc.asm (site 0xDD9A4D)
+own    | 0xE81C100 | 0xE81C1B0   | ATM cash steps         |          | object hook state (cash.h struct ca_al)
+own    | 0xE81C200 | 0xE81C300   | Cash keypad            |          | asm/cash_keypad.asm (site 0xD17775)
+own    | 0xE81C300 | 0xE81C3C0   | Cash keypad            |          | request, answer and dialog text (cash.h struct ca_kp)
 own    | 0xE824000 | 0xE8240C0   | Menu music radio       |          | three hooks
 own    | 0xE824100 | 0xE824102   | Menu music radio       |          | state: player's radio heard, menu open
 own    | 0xE83F000 | 0xE840000   | Own block loader       |          | checks

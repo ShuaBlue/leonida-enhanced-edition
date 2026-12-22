@@ -19,11 +19,11 @@ working in the game is the README's Tested column. Not checked: Gyro aim with
 the controller moved, First person FOV values, the game's own hidden settings
 rows, and the Weather fix releasing weather a mission left stuck.
 
-The gore rows, No clothing, the World rows, the Water sun fix and Menu Music
-(2.1) are checked offline only so far. The water shaders have not been seen on 01.003.001.
+The gore rows, No clothing, the World rows, the Water sun fix, Menu Music, the cash
+steps' new parts (exact limits, BuckMe) and the Cash Keypad (2.1) are checked offline only so far. The water shaders have not been seen on 01.003.001.
 
-The settings tab has a row for every option: 47 rows in eight sections,
-130 label keys. [tabrows.py](tabrows.py) adds 27 rows to the
+The settings tab has a row for every option: 48 rows in eight sections,
+132 label keys. [tabrows.py](tabrows.py) adds 28 rows to the
 relocated 1.2.0 data and gives the seven Gyro rows one description each.
 Weather and Time of Day are own rows ([world_rows.h](../world_rows.h)):
 the two game settings their 1.2.0 versions borrowed stay untouched.
@@ -77,8 +77,8 @@ so the row count includes repeats. The assembly check compares rebuilt bytes
 with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
-The eight deferred settings that use the shared block, the colour filter,
-Dismemberment and the World rows' hook have a separate check. Of 175 rows, 28
-have file bytes and 147 expect runtime storage. The ATM and colour filter tests
+The ten deferred settings that use the shared block, the colour filter,
+Dismemberment, the World rows' hook and the cash screens' hook have a separate check. Of 181 rows, 30
+have file bytes and 151 expect runtime storage. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
 extract before relying on these comparisons.

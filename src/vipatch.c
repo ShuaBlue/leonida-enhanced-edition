@@ -3258,7 +3258,7 @@ static int ss_apply(void) {
     }
     return 0;
 }
-#include "cash.h"   /* ATM cash steps: ca_apply (own_tick, atm_set), ca_tick / ca_fast (game_loop) */
+#include "cash.h"   /* ATM cash steps: ca_on (own_tick, atm_set), ca_off (atm_set), ca_tick / ca_fast (game_loop) */
 /* ------------------------------------------------------------ the 2.0.0 option rows (src/port/tabrows.py)
    Every option has a row in the LEONIDA tab, so nobody needs settings.txt. A start row shows and sets what settings.txt
    holds for the next game start (g_cfg); this game's g_on stays as it was applied. A live row shows what is in the game
@@ -3307,28 +3307,20 @@ static int sn_set(int v) {
 static int atm_get(void) { return g_own ? g_ca.on && !g_ca.hq : -1; }
 static int atm_set(int v) {
     if (!g_own) return -1;
-    if (v) {
-        int r = ca_apply();
-        uint64_t slot = 0;
-        if (r == 2) { lg("ATM cash steps row: HQ Cash Control has the pad hook in this game: left to it"); return -1; }
-        if (r < 0 || ca_rd(g_base + CA_GOT, &slot, 8)) return -1;
-        if (slot != g_base + CA_CAVE) {                    /* ca_apply left another mod's hook in the slot (r 1) */
-            lg("ATM cash steps row: the pad read slot holds another mod's hook (%llx): not switched on", (unsigned long long)slot);
-            return -1;
-        }
-        g_ca.on = 1;
-        return 0;
+    if (!v) { ca_off(); return 0; }
+    int r = ca_on();
+    uint64_t slot = 0;
+    if (r == 2) { lg("ATM cash steps row: HQ Cash Control has the pad hook in this game: left to it"); return -1; }
+    if (r < 0) return -1;
+    if (ca_rd(g_base + CA_GOT, &slot, 8) || slot != g_base + CA_CAVE) {   /* another mod's hook stayed in the slot (r 1) */
+        lg("ATM cash steps row: the pad read slot holds another mod's hook (%llx): not switched on", (unsigned long long)slot);
+        ca_off();
+        return -1;
     }
-    if (g_ca.drive) ca_stop("closed by the row");
-    g_ca.on = 0;
-    ca_set_active(0);
-    uint64_t slot = 0, next = 0, cave = g_base + CA_CAVE, chk = 0;
-    if (ca_rd(g_base + CA_GOT, &slot, 8) || ca_rd(g_base + CA_ST, &next, 8)) return 0;   /* off anyway: the hook only passes input */
-    if (slot != cave || !next) { lg("ATM cash steps row: off, the pad hook stays in (another mod's hook calls it)"); return 0; }
-    if (own_site_write(g_pid, g_base + CA_GOT, &next, 8) || ca_rd(g_base + CA_GOT, &chk, 8) || chk != next)
-        lg("ATM cash steps row: off, the GOT slot could not be put back (the hook stays in and only passes input)");
     return 0;
 }
+static int kpr_get(void) { return g_own ? live_get("Cash keypad") : -1; }
+static int kpr_set(int v) { return live_set("Cash keypad", v); }
 static int gdr_get(void) { return live_get("Gore dead bodies"); }
 static int gdr_set(int v) { return live_set("Gore dead bodies", v); }
 static int exr_get(void) { return live_get("Explosion dismemberment"); }
@@ -3413,6 +3405,7 @@ static const struct orow OROWS[] = {
     { OWNTOG_TITLE_49, OWNTOG_VAL_49, "vip_water_sun", "Water sun fix", { "Water sun fix" }, NULL, wsr_get, wsr_set },
     { OWNTOG_TITLE_33, OWNTOG_VAL_33, "vip_no_criminal_profile", "No criminal profile", { "No criminal profile" }, NULL, NULL, NULL },
     { OWNTOG_TITLE_34, OWNTOG_VAL_34, "vip_atm_steps", "ATM cash steps", { "ATM cash steps" }, NULL, atm_get, atm_set },
+    { OWNTOG_TITLE_51, OWNTOG_VAL_51, "vip_cash_keypad", "Cash keypad", { "Cash keypad" }, NULL, kpr_get, kpr_set },
     { OWNTOG_TITLE_35, OWNTOG_VAL_35, "vip_smooth_steering", "Smooth steering", { "Smooth steering" }, NULL, ss_get, ss_set },
     { OWNTOG_TITLE_36, OWNTOG_VAL_36, "vip_custom_radio", "Custom radio", { "Custom radio" }, NULL, NULL, NULL },
     { OWNTOG_TITLE_37, OWNTOG_VAL_37, "vip_close_game_fix", "Close game fix", { "Close game fix" }, NULL, NULL, NULL },
@@ -3648,11 +3641,10 @@ static void own_tick(void) {
             bad++; continue;
         }
         if (g->l == gCA) {
-            int r = g_own ? ca_apply() : -1;
+            int r = g_own ? ca_on() : -1;
             if (g_own_gone) return;
             if (r == 2) { lg("%s: HQ Cash Control has the pad hook in this game: left to it", g->name); continue; }
             if (r < 0) { lg("%s: SKIPPED (own memory block %s)", g->name, g_own ? "there" : "not made"); bad++; continue; }
-            g_ca.on = 1;
             lg(r ? "%s: already in place (own memory block)" : "%s: applied (own memory block)", g->name);
             ok += !r;
             continue;
@@ -3688,7 +3680,7 @@ static void own_tick(void) {
                g->name, g_odd_rva, gSS[1].rva, b[0], b[1], b[2], b[3], b[4]);
             bad++; continue;
         }
-        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC ? live_write(g->l, g->n, 1) :
+        if (st != S_ORIG || (g->l == gSS ? ss_apply() : g->l == gNC || g->l == gFC || g->l == gCAK ? live_write(g->l, g->n, 1) :
                              g->l == gMR ? mm_set(2) : apply_group(g_base, g))) {
             lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st);
             if (g->l == g_names && g_own)
@@ -3775,7 +3767,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         int alive = 1;
         int64_t fast_at = now_ms() + 250, cf_at = 0, pad_at = 0;
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
-            int nap = g_ca.drive ? 4 : 50;                         /* ATM picker open: ca_fast every 4 ms */
+            int nap = g_ca.op.phase ? 1 : g_ca.drive ? 4 : 50;     /* ATM picker open: ca_fast every 4 ms, 1 ms during a step */
             usleep((useconds_t)(wait < nap ? wait : nap) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             if (!g_ca.drive) ws_tick();
