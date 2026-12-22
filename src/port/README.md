@@ -79,7 +79,7 @@ with the header, including some disabled features. These tests cannot confirm
 game behavior.
 
 The ten deferred settings that use the shared block, the colour filter,
-Dismemberment, the World rows' hook and the cash screens' hook have a separate check. Of 181 rows, 30
+Dismemberment, the World rows' hook and the cash screens' hook have a separate check. Of 183 rows, 32
 have file bytes and 151 expect runtime storage. The ATM and colour filter tests
 use simulated data. Confirm the installed executable matches the offline
 extract before relying on these comparisons.
