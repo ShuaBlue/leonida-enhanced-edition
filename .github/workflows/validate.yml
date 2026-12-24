@@ -1,0 +1,59 @@
+name: Verify Leonida in Docker
+
+on:
+  push:
+    branches: [ci/verify-leonida]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'ShuaBlue/leonida-enhanced-edition'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Only use reviewed commits already public in this fork.
+      SOURCE_SHA: '976b9915153f99ae9a4af93de77a1ff14d44ecd1'
+    steps:
+      - name: Check out the exact source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Confirm clean source and build with the project script
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          bash build/build.sh
+          test -s src/leonida-ee.elf
+          git diff --exit-code --no-ext-diff --stat HEAD
+
+      - name: Run the layout, assembly and host tests in the same image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="leonida-ee-build:df-$(sha256sum build/Dockerfile | cut -c1-12)"
+          docker run --rm --pull=never --network=none -i \
+            -v "$GITHUB_WORKSPACE:/src" -w /src "$image" bash -euo pipefail -s <<'CHECKS'
+          python3 -B src/check_caves.py --report
+          python3 -B src/port/check_asm.py --compiled
+          for test in src/tests/test_*.c; do
+            output="/tmp/$(basename "$test" .c)"
+            cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc "$test" -o "$output"
+            "$output"
+          done
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc -DWEATHER_OBSERVE=1 src/tests/test_weather.c -o /tmp/weather-observe
+          /tmp/weather-observe
+          CHECKS
+          git diff --exit-code --no-ext-diff --stat HEAD
+          {
+            printf 'Verified source commit `%s`\n\n' "$SOURCE_SHA"
+            printf 'ELF SHA-256 `%s`\n\n' "$(sha256sum src/leonida-ee.elf | cut -d' ' -f1)"
+            printf 'Docker build and offline tests passed. No console test or binary upload.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
