@@ -28,6 +28,8 @@ leonida-ee.elf: vipatch.c game_build.h proc_rw.h patches.h cash.h cash_picker.h 
 	python3 fnv.py --header vi_radio_elf.h radiocustom_elf.h
 	$(CC) $(CFLAGS) -o $@ vipatch.c
 
+leonida-ee.elf: radio_cover.h
+
 ri_icon.h: $(ICON) mk_icon_h.py
 	python3 mk_icon_h.py $(ICON) ri_icon.h
 

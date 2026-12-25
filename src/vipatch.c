@@ -33,6 +33,7 @@
 
 #include "game_build.h"
 #include "proc_rw.h"
+#include "radio_cover.h"
 
 #define VERSION   "2.1.1"
 #define DIR_      "/data/leonida-ee"
@@ -2736,7 +2737,8 @@ _Static_assert(IP_ENT(FIC_MAX) - IP_CAVE == IP_SIZE, "folder icon table size");
 #define IP_SITE    0x37154B0u
 static const uint8_t IP_SITE_ORIG[8] = { 0x48, 0x8b, 0x31, 0x48, 0x85, 0xf6, 0x74, 0x28 };
 static const uint8_t IP_SITE_NEW[8]  = { 0xe9, 0x4b, 0xd8, 0x0e, 0x0b, 0x90, 0x90, 0x90 };   /* jmp 0xE802D00; nop x3 */
-static int g_ip, g_ip_rebuilds;             /* g_ip: 0 not yet, 1 hooked (cur 0), 2 ours in use, -1 off */
+static int g_ip;                            /* 0 not yet, 1 hooked (cur 0), 2 in use, 3 withdrawn, -1 off */
+static struct radio_cover_retry g_cover_retry;
 
 static int ip_install(void) {               /* as the iconfix version, with the v2 cave, 0x240 B checked free */
     uint8_t site[8], cave[IP2_CAVE_LEN], cur[IP_SIZE];
@@ -2800,16 +2802,24 @@ static void ip_folder_changed(void) {
 
 /* back to "make our pictures again" (after the game's UI dropped them: only seen at the game's core shutdown so far) */
 static void ip_rebuild(void) {
-    uint64_t zero = 0; phys_rw(g_base + IP_CUR, &zero, 8, 1);   /* cave refuses from now on: The Vault icon */
-    if (++g_ip_rebuilds > 2) { g_ip = -1; lg("Radio icon: pictures lost again: The Vault icon for this game"); return; }
     g_ic = 0; g_fic_loaded = 0; g_ic_tex = 0; g_ic_ui = 0; g_ic_img = 0;          /* old objects: left as they are (leak) */
     uint64_t z8 = 0; phys_rw(g_base + IP_PINNED, &z8, 8, 1);
     uint64_t zic[5] = {0}; phys_rw(g_base + RI_IC, zic, sizeof zic, 1);   /* else ic_start would take the OLD image (done 3) */
-    g_ip = 1; lg("Radio icon: our pictures were dropped by the game's UI: making them again (%d)", g_ip_rebuilds);
+    g_ip = 1; lg("Radio icon: our pictures were dropped by the game's UI: making them again (%d)", g_cover_retry.attempts);
 }
 static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
     static int64_t t_log;
     if (g_ip < 0 || !g_ri_iconkey) return;
+    if (g_ip == 3) {
+        /* The picture was withdrawn immediately. Do not touch it again.
+           Only recreate it if the controller is still in the same game. */
+        switch (radio_cover_poll(&g_cover_retry, now_ms())) {
+        case COVER_STOP: g_ip = -1; lg("Radio icon: pictures lost again: The Vault icon for this game"); break;
+        case COVER_REBUILD: ip_rebuild(); break;
+        case COVER_WAIT: break;
+        }
+        return;
+    }
     if (g_ip == 0) { int r = ip_install(); if (r == -2) g_ip = -1; else if (!r) g_ip = 1; return; }
     if (g_ip == 1) {
         if (g_ic != 2 || !g_ic_tex) return;
@@ -2832,7 +2842,16 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
     }
     uint64_t e = 0;                         /* g_ip == 2: the cave already refuses a dropped picture; we only rebuild */
     if (phys_rw(g_base + IP_CUR, &e, 8, 0) || !e) return;
-    if (e != g_base + IP_ENT(0) || !ip_alive()) { ip_rebuild(); return; }
+    if (e != g_base + IP_ENT(0) || !ip_alive()) {
+        uint64_t zero = 0;
+        if (phys_rw(g_base + IP_CUR, &zero, 8, 1)) {
+            g_ip = -1; lg("Radio icon: could not withdraw picture, stopping cover updates"); return;
+        }
+        g_ip = 3;
+        radio_cover_lost(&g_cover_retry, now_ms());
+        lg("Radio icon: picture withdrawn, waiting before retry");
+        return;
+    }
     if (now_ms() - t_log > 30000) {
         uint32_t c[4] = {0}; uint64_t last = 0; uint16_t rc = 0;
         t_log = now_ms(); phys_rw(g_base + IP_SEEN, c, 16, 0); phys_rw(g_base + IP_LAST, &last, 8, 0); rc_rd(g_ic_tex + 0x46, &rc, 2);
@@ -3781,6 +3800,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
     g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_tries = 0; g_ri_fail_obj = 0; g_ri_fail_count = 0; g_ri_fail_wheel = 0; g_lw_prev = 0; g_lw_prev_veh = 0; g_lw_prev_open = 0; g_lw_n = 0; g_lw_logged = 0; g_kl_logged = 0; g_kl_fixes = 0; g_kl_other_wheel = 0; g_kp_logged = 0; g_kp_repairs = 0; g_rw_seen = 0; g_rw_mm_since = 0; g_rw_custom_veh = 0; g_rw_custom_cur = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_nother = 0; g_rw_entry = -1; g_ri_blank = 0; g_ri_stay = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_ui = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fold = 0;
     g_fic_loaded = 0; memset(g_fic_name, 0, sizeof g_fic_name);   /* names from this game's folders.txt only */
+    radio_cover_reset(&g_cover_retry);
     lv_reset(); memset(&g_sw, 0, sizeof g_sw); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     rf_reset(); g_rf_nundo = 0;
