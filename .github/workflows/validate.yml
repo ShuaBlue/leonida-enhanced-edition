@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 30
     env:
       # Only use reviewed commits already public in this fork.
-      SOURCE_SHA: '976b9915153f99ae9a4af93de77a1ff14d44ecd1'
+      SOURCE_SHA: '1f19b49c9ba044b3cd2af69386b32663cfd29e41'
     steps:
       - name: Check out the exact source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
